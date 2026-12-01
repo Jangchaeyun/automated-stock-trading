@@ -1,0 +1,38 @@
+# 운영 실행: docker compose up -d --build
+# 필요한 값은 .env에 넣는다 (SITE_ADDRESS, DATA_DIR, KIS 키, CREDENTIAL_KEY 등).
+services:
+  backend:
+    build: .
+    env_file: .env
+    environment:
+      # 컨테이너 안의 경로로 덮어쓴다 (.env의 로컬 경로 설정보다 우선)
+      DATABASE_URL: sqlite:////app/data/trading.db
+      KIS_TOKEN_DIR: /app/data
+      BACKUP_DIR: /app/data/backups
+      CORS_ORIGINS: https://${SITE_ADDRESS:-localhost}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      API_DOCS_ENABLED: "false"
+    volumes:
+      - ${DATA_DIR:-./data}:/app/data
+    # 포트는 외부에 열지 않는다. 접속은 web(Caddy)을 거친다.
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

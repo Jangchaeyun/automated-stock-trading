@@ -1,0 +1,24 @@
+# SITE_ADDRESS: 도메인(예: trade.example.com)이면 HTTPS 인증서를 자동으로 받는다.
+# localhost로 두면 로컬 테스트용 인증서를 쓴다.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# 실시간 시세(SSE)가 버퍼링 없이 흐르도록 바로 보낸다.
+	handle /api/* {
+		reverse_proxy backend:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+	}
+}

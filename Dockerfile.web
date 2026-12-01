@@ -1,0 +1,11 @@
+# 프론트엔드를 빌드해서 Caddy(HTTPS 자동 인증서 + /api 프록시)로 서빙한다.
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM caddy:2-alpine
+COPY --from=build /app/dist /srv
+COPY Caddyfile /etc/caddy/Caddyfile
