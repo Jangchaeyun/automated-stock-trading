@@ -30,7 +30,10 @@ services:
         value: /app/data
       - key: BACKUP_DIR
         value: /app/data/backups
+      # 비워 두면 앱이 RENDER_EXTERNAL_URL(https://….onrender.com)을 CORS에 자동 추가한다.
       - key: CORS_ORIGINS
-        sync: false
+        value: ""
       - key: CREDENTIAL_KEY
         generateValue: true
+      - key: PAPER_INITIAL_CASH
+        value: "10000000"

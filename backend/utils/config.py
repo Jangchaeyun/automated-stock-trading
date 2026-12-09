@@ -1,5 +1,6 @@
 """환경 변수. 모의투자는 늘 쓸 수 있고, 실전 계좌는 모드와 스위치가 모두 열릴 때만 함께 쓸 수 있다."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -77,7 +78,12 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        # Render가 넣어 주는 공개 URL. CORS_ORIGINS를 비워 둬도 같은 오리진·리다이렉트에 대비한다.
+        render_url = os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+        if render_url and render_url not in origins:
+            origins.append(render_url)
+        return origins
 
     @property
     def token_dir(self) -> Path:
