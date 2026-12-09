@@ -193,7 +193,7 @@ class Maintenance:
         self._failure_alerted_at = now
         db = SessionLocal()
         try:
-            log_event(db, "error", "maintenance", f"DB 자동 백업에 실패했습니다. {message}")
+            log_event(db, "error", "maintenance", f"DB 자동 백업에 실패했습니다. {message}", notify="alert")
         finally:
             db.close()
 

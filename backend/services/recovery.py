@@ -60,6 +60,7 @@ def recover_after_restart() -> RecoveryReport:
                     "auto",
                     f"서버가 꺼지는 순간 KIS로 보내던 주문 {len(orders)}건({codes})의 결과를 알 수 없습니다. "
                     "KIS에서 접수 여부를 확인하고, 새 주문을 중지했으니 확인 뒤 「주문 재개」를 눌러 주세요.",
+                    notify="alert",
                 )
         for account in db.scalars(select(Account).order_by(Account.id)).all():
             with as_account(account.id):
@@ -71,6 +72,7 @@ def recover_after_restart() -> RecoveryReport:
                         "auto",
                         "서버가 다시 켜져 자동매매를 이어서 돕니다. 켜 둔 상태와 설정은 그대로입니다."
                         + (" 새 주문이 중지되어 있어 주문은 나가지 않습니다." if not account.new_orders_allowed else ""),
+                        notify="alert",
                     )
     finally:
         db.close()

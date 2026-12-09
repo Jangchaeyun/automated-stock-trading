@@ -266,7 +266,9 @@ def log_event(
 ) -> None:
     """기록을 남기고, 알림 설정이 있으면 텔레그램·웹 알림으로도 알린다.
 
-    기본은 매수·매도(category=order)만 알린다. 장 마감 전 성과 요약은 notify='daily'로 지정한다."""
+    기본은 매수·매도(category=order)만 알린다.
+    복구·백업 실패 등 중요 안내는 호출측에서 notify='alert'로 지정한다.
+    장 마감 요약·리포트는 notify='daily' / 'report' 로 지정한다."""
     account_id = current_account_id(db)
     db.add(
         AppLog(

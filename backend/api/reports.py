@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session
 
 from backend.database.session import get_db
 from backend.models.tables import AnalysisReport
+from backend.services import analysis_report
 from backend.services.analysis_report import PERIOD_DAILY, list_reports, normalize_period, save_report
 from backend.services.market_data import MarketError
 from backend.services.paper_orders import normalize_target
-from backend.services.trading_settings import now_kst
 
 router = APIRouter(tags=["reports"])
 
@@ -82,7 +82,8 @@ def post_report(body: ReportBody, db: Session = Depends(get_db)) -> ReportWriteR
     try:
         target = normalize_target(body.target)
         period = normalize_period(body.period)
-        row, created = save_report(db, target, period, now_kst().date(), refresh=True)
+        # analysis_report.now_kst 를 써야 테스트·스케줄이 같은 시계를 패치할 수 있다.
+        row, created = save_report(db, target, period, analysis_report.now_kst().date(), refresh=True)
     except MarketError as error:
         raise _http(error) from error
     payload = _response(row)

@@ -29,13 +29,27 @@ def _prepare_live_settings(client) -> None:
     body = _settings(
         buy_rule=strategy_before["buy_rule"],
         sell_rule=strategy_before["sell_rule"],
-        max_invest_amount=500_000,
+        # 이후 실전 주문 테스트의 FakeKIS 보유평가(~70만원)보다 낮으면 안 된다.
+        max_invest_amount=1_000_000,
         auto_pick=True,
         pick_count=30,
+        balance_sized=False,
         symbols=[{"code": CODE, "enabled": True, "order_amount": 100_000}],
     )
     client.post("/api/symbols", json={"code": CODE, "name": "무인점검"})
     assert client.put("/api/trading/settings", params={"target": "live"}, json=body).status_code == 200
+
+
+def _cleanup_live(previous) -> None:
+    """다른 테스트에 실전 게이트·신규주문 중지가 남지 않게 되돌린다."""
+    try:
+        with auth_client() as client:
+            client.post("/api/live/hands-free/off")
+            client.post("/api/live/revoke")
+            client.post("/api/orders/resume")
+    finally:
+        _restore(previous)
+        _reset()
 
 
 def test_hands_free_opens_day_and_auto_gates(monkeypatch):
@@ -76,8 +90,7 @@ def test_hands_free_opens_day_and_auto_gates(monkeypatch):
             assert after["live_auto_buy_enabled"] is False
             assert after["enabled"] is False
     finally:
-        _restore(previous)
-        _reset()
+        _cleanup_live(previous)
 
 
 def test_hands_free_blocked_when_live_switch_off(monkeypatch):
@@ -90,8 +103,7 @@ def test_hands_free_blocked_when_live_switch_off(monkeypatch):
             assert blocked.status_code == 409
             assert "스위치" in blocked.json()["detail"]
     finally:
-        _restore(previous)
-        _reset()
+        _cleanup_live(previous)
 
 
 def test_emergency_stop_disables_hands_free(monkeypatch):
@@ -109,6 +121,7 @@ def test_emergency_stop_disables_hands_free(monkeypatch):
             assert stopped.status_code == 200
             assert any("무인" in note for note in stopped.json()["notes"])
             assert client.get("/api/status").json()["hands_free"] is False
+            # 긴급 중지는 신규 주문도 막으므로, 이 테스트 안에서 재개해 다른 테스트에 영향을 주지 않는다.
+            assert client.post("/api/orders/resume").status_code == 200
     finally:
-        _restore(previous)
-        _reset()
+        _cleanup_live(previous)

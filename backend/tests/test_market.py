@@ -165,9 +165,13 @@ def test_sample_symbols_are_idempotent():
         assert first.status_code == 200
         second = client.post("/api/sample-symbols", json={"as_of": AS_OF, "daily_count": 20})
         assert second.status_code == 200
-        stored = {item["symbol_code"]: item["daily_stored"] for item in second.json()}
-        assert stored["005930"] == 20
-        assert stored["000660"] == 20
+        # upsert 개수는 요청한 20개. 전체 저장 수는 다른 테스트가 남긴 봉 때문에 더 많을 수 있다.
+        by_code = {item["symbol_code"]: item for item in second.json()}
+        assert by_code["005930"]["daily_upserted"] == 20
+        assert by_code["000660"]["daily_upserted"] == 20
+        first_stored = {item["symbol_code"]: item["daily_stored"] for item in first.json()}
+        assert by_code["005930"]["daily_stored"] == first_stored["005930"]
+        assert by_code["000660"]["daily_stored"] == first_stored["000660"]
         names = {item["code"]: item["name"] for item in client.get("/api/symbols").json()}
         assert names["005930"] == "삼성전자"
         assert names["000660"] == "SK하이닉스"

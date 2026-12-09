@@ -260,12 +260,15 @@ def build_performance(
 def _strategy_names(db: Session) -> dict[int, str]:
     from backend.models.tables import StrategyConfig
     from backend.services.current_user import current_account_id
+    from backend.services.strategy import STRATEGY_NAME
 
     account_id = current_account_id(db)
-    return {
-        row.id: row.name
-        for row in db.scalars(select(StrategyConfig).where(StrategyConfig.account_id == account_id)).all()
-    }
+    names: dict[int, str] = {}
+    for row in db.scalars(select(StrategyConfig).where(StrategyConfig.account_id == account_id)).all():
+        # 저장명은 "골든크로스:paper" 형태. 성과 화면에는 공통 전략 이름으로 보여 준다.
+        label = STRATEGY_NAME if row.name.startswith(f"{STRATEGY_NAME}:") else row.name
+        names[row.id] = label
+    return names
 
 
 def _add_strategy(bucket: dict[str, list[int]], name: str, side: str, pnl: int | None) -> None:

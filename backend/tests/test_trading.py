@@ -31,6 +31,8 @@ def test_start_orders_only_the_latest_bar_and_stop_keeps_the_position():
             assert quiet_body["cash"] == 10_000_000
             assert any("최신 봉" in note for note in quiet_body["notes"])
 
+            # 자동매매가 켜진 동안에는 전략을 못 바꾸므로, 잠깐 멈추고 바꾼 뒤 다시 시작한다.
+            assert client.post("/api/trading/stop").status_code == 200
             assert client.put("/api/strategy", json=_strategy(use_rsi_filter=False, ma_short=2, ma_long=3, rsi_period=2)).status_code == 200
             assert client.put("/api/risk", json=_risk(order_amount=120, stop_loss_percent=50, take_profit_percent=200, max_daily_buys=10)).status_code == 200
             started = client.post("/api/trading/start")
@@ -84,6 +86,7 @@ def test_start_orders_only_the_latest_bar_and_stop_keeps_the_position():
             assert "중지" in halted.json()["detail"]
             assert client.get("/api/status").json()["auto_trading_enabled"] is False
         finally:
+            client.post("/api/trading/stop")
             assert client.put("/api/strategy", json=_strategy()).status_code == 200
             _reset(hidden)
 

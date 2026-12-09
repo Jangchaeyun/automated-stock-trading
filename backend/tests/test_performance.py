@@ -102,6 +102,7 @@ def test_performance_splits_realized_pnl_by_day_and_strategy():
             assert direct["wins"] == 1
             assert direct["losses"] == 1
         finally:
+            client.post("/api/trading/stop")
             assert client.put("/api/strategy", json=_strategy()).status_code == 200
             _reset(hidden)
 
