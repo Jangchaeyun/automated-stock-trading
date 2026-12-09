@@ -102,6 +102,8 @@ class BalanceOverviewResponse(BaseModel):
     today_buy_amount: int
     today_sell_amount: int
     today_cost: int
+    today_buy_names: list[str] = []
+    today_sell_names: list[str] = []
     holding_count: int
     holdings: list[HoldingResponse]
     notes: list[str]

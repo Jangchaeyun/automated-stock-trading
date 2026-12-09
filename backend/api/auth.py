@@ -27,6 +27,7 @@ class MeResponse(BaseModel):
     username: str
     account_id: int
     is_admin: bool = False
+    must_change_password: bool = False
 
 
 class ChangePasswordBody(BaseModel):
@@ -54,14 +55,21 @@ def _set_session(response: Response, token: str) -> None:
     )
 
 
-def _lookup(token: str | None) -> tuple[int, int, str] | None:
+PASSWORD_CHANGE_PATHS = {
+    "/api/auth/me",
+    "/api/auth/logout",
+    "/api/auth/change-password",
+}
+
+
+def _lookup(token: str | None) -> tuple[int, int, str, bool] | None:
     db = SessionLocal()
     try:
         user = auth.user_for_token(db, token)
         if user is None:
             return None
         account = auth.account_of(db, user)
-        return user.id, account.id, user.username
+        return user.id, account.id, user.username, bool(getattr(user, "must_change_password", False))
     finally:
         db.close()
 
@@ -72,12 +80,19 @@ async def require_user(request: Request) -> None:
     if found is None:
         raise HTTPException(status_code=401, detail="로그인이 필요합니다.")
     CURRENT_ACCOUNT_ID.set(found[1])
+    if found[3] and request.url.path not in PASSWORD_CHANGE_PATHS:
+        raise HTTPException(status_code=403, detail="임시 비밀번호를 새 비밀번호로 바꾼 뒤에 이용할 수 있습니다.")
 
 
 def _me(db: Session, token: str) -> MeResponse:
     user = auth.user_for_token(db, token)
     account = auth.account_of(db, user)
-    return MeResponse(username=user.username, account_id=account.id, is_admin=account_lifecycle.is_admin(db, user))
+    return MeResponse(
+        username=user.username,
+        account_id=account.id,
+        is_admin=account_lifecycle.is_admin(db, user),
+        must_change_password=bool(getattr(user, "must_change_password", False)),
+    )
 
 
 @router.post("/auth/register", response_model=MeResponse, status_code=201)

@@ -60,7 +60,7 @@ const BROKER_NOTES = {
   "kis-paper":
     "한국투자증권 모의투자(가짜 돈)로 주문합니다. 주문하면 먼저 '접수'되고, 실제로 사고팔린 것(체결)은 「체결 확인」 버튼으로 맞춰 봅니다. 아직 체결되지 않은 주문은 가격을 고치거나(정정) 취소할 수 있습니다. 사기 전에는 살 수 있는 금액을 먼저 확인합니다.",
   "kis-live":
-    "실전 계좌입니다. 오늘 승인한 뒤에만 주문이 나가고, 실제 돈이 움직입니다. 먼저 「주문 확인」으로 내용을 보고, 나오는 「이대로 실전 주문」 버튼을 눌러야 합니다. 주문 후 「체결 확인」으로 실제 체결을 맞춰 보세요.",
+    "실전 계좌입니다. 매도는 당일 매도 승인, 매수는 매도 승인 뒤 매수 승인이 있어야 나갑니다. 먼저 「주문 확인」으로 내용을 보고, 「이대로 실전 주문」을 눌러야 합니다. 주문 후 「체결 확인」으로 맞춰 보세요.",
 };
 
 const STATUS_LABELS = {
@@ -466,9 +466,14 @@ export default function OrderPage({ initialCode = "" }) {
           <dd>실제로 주문하기 전에 가능한지, 얼마가 드는지 미리 보여 주는 단계입니다. 이때는 주문이 나가지 않습니다.</dd>
         </dl>
       </details>
-      {isLive && status && !status.live_trading_enabled ? (
+      {isLive && status && !status.live_sell_approved ? (
         <p className="banner" role="alert">
-          오늘 실주문 승인이 없습니다. 잔고와 체결은 볼 수 있지만, 계좌 화면에서 승인하기 전에는 실전 주문이 나가지 않습니다.
+          오늘 실전 매도 승인이 없습니다. 잔고와 체결은 볼 수 있지만, 계좌 화면에서 매도→매수 순으로 승인한 뒤에만 실전 주문이 나갑니다.
+        </p>
+      ) : null}
+      {isLive && status?.live_sell_approved && !status.live_buy_approved ? (
+        <p className="notice">
+          매도만 승인된 상태입니다. 매수는 계좌 화면에서 매수 승인을 추가로 해야 나갈 수 있습니다.
         </p>
       ) : null}
       {isLive && status ? (
@@ -767,7 +772,9 @@ export default function OrderPage({ initialCode = "" }) {
               {orders.map((item) => (
                 <tr key={item.id}>
                   <td data-label="시각">{formatTime(item.created_at)}</td>
-                  <td data-label="종목">{item.symbol_code}</td>
+                  <td data-label="종목">
+                    {item.symbol_name ? `${item.symbol_name} (${item.symbol_code})` : item.symbol_code}
+                  </td>
                   <td data-label="구분" className={item.side === "buy" ? "side-buy" : "side-sell"}>
                     {sideLabel(item.side)}
                   </td>

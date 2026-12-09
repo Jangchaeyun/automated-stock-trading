@@ -104,6 +104,22 @@ export default function AccountOverview({ paperOpen, liveOpen }) {
   }
 
   const stale = data && data.target !== target;
+  const holdingNames = data?.holdings?.length
+    ? data.holdings.map((item) => item.name || item.code).join(", ")
+    : null;
+  // 앱 체결 기록 기준(전량 매도해도 이름 유지). 없으면 보유 잔고의 오늘 수량으로 보조.
+  const todayBuyNames =
+    (data?.today_buy_names || []).join(", ") ||
+    (data?.holdings || [])
+      .filter((item) => item.today_buy_qty > 0)
+      .map((item) => item.name || item.code)
+      .join(", ");
+  const todaySellNames =
+    (data?.today_sell_names || []).join(", ") ||
+    (data?.holdings || [])
+      .filter((item) => item.today_sell_qty > 0)
+      .map((item) => item.name || item.code)
+      .join(", ");
   const cards = data
     ? [
         { label: "총자산", value: won(data.total_asset), hint: `순자산 ${won(data.net_asset)}` },
@@ -129,7 +145,11 @@ export default function AccountOverview({ paperOpen, liveOpen }) {
           hint: rate(data.asset_change_rate),
           className: tone(data.asset_change),
         },
-        { label: "보유 종목", value: `${data.holding_count}개` },
+        {
+          label: "보유 종목",
+          value: `${data.holding_count}개`,
+          hint: holdingNames || "보유 없음",
+        },
       ]
     : [];
 
@@ -179,8 +199,10 @@ export default function AccountOverview({ paperOpen, liveOpen }) {
             ))}
           </div>
           <p className="note">
-            오늘 매수 {won(data.today_buy_amount)} · 오늘 매도 {won(data.today_sell_amount)} · 오늘 비용 {won(data.today_cost)} · 실현손익
-            기준: {data.realized_source} ({data.realized_start} ~ {data.realized_end})
+            오늘 매수 {won(data.today_buy_amount)}
+            {todayBuyNames ? ` (${todayBuyNames})` : ""} · 오늘 매도 {won(data.today_sell_amount)}
+            {todaySellNames ? ` (${todaySellNames})` : ""} · 오늘 비용 {won(data.today_cost)} · 실현손익 기준:{" "}
+            {data.realized_source} ({data.realized_start} ~ {data.realized_end})
           </p>
           {data.notes.length > 0 ? (
             <ul className="notes">

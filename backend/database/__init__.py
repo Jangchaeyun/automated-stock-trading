@@ -1,4 +1,4 @@
-"""데이터베이스 연결."""
+"""DB 세션·초기화. get_db / init_db 는 session.py."""
 
 from backend.database.session import get_db, init_db
 

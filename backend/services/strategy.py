@@ -28,6 +28,18 @@ from backend.services.market_data import (
 )
 
 STRATEGY_NAME = "골든크로스"
+STRATEGY_TARGETS = ("paper", "live")
+
+
+def _normalize_target(target: str | None) -> str:
+    value = (target or "paper").strip().lower()
+    if value not in STRATEGY_TARGETS:
+        raise MarketError("전략 대상은 paper 또는 live입니다.", 422)
+    return value
+
+
+def _storage_name(target: str) -> str:
+    return f"{STRATEGY_NAME}:{_normalize_target(target)}"
 BUY_RULES = {
     "ma_cross": "이평 골든크로스",
     "macd_cross": "MACD 상향 돌파",
@@ -155,32 +167,44 @@ def find_signals(frame: pd.DataFrame, params: StrategyParams) -> list[StrategyDe
     return decisions
 
 
-def ensure_strategy(db: Session) -> StrategyConfig:
-    """현재 계정의 전략 설정. 계정마다 따로 가지며, 없으면 기본값으로 만든다."""
+def ensure_strategy(db: Session, target: str = "paper") -> StrategyConfig:
+    """계좌(모의/실전)별 전략 설정. 없으면 만들고, 예전 공유 전략이 있으면 그대로 복사한다."""
     account_id = current_account_id(db)
+    target = _normalize_target(target)
+    name = _storage_name(target)
     row = db.scalars(
+        select(StrategyConfig).where(StrategyConfig.account_id == account_id, StrategyConfig.name == name)
+    ).first()
+    if row is not None:
+        return row
+    legacy = db.scalars(
         select(StrategyConfig).where(StrategyConfig.account_id == account_id, StrategyConfig.name == STRATEGY_NAME)
     ).first()
-    if row is None:
-        row = StrategyConfig(
-            account_id=account_id,
-            name=STRATEGY_NAME,
-            enabled=True,
-            params_json=json.dumps(asdict(default_strategy_params()), ensure_ascii=False),
-        )
-        db.add(row)
-        db.flush()
+    row = StrategyConfig(
+        account_id=account_id,
+        name=name,
+        enabled=True if legacy is None else bool(legacy.enabled),
+        params_json=(
+            json.dumps(asdict(default_strategy_params()), ensure_ascii=False)
+            if legacy is None
+            else legacy.params_json
+        ),
+    )
+    db.add(row)
+    db.flush()
     return row
 
 
-def get_strategy(db: Session) -> tuple[StrategyConfig, StrategyParams]:
-    row = ensure_strategy(db)
+def get_strategy(db: Session, target: str = "paper") -> tuple[StrategyConfig, StrategyParams]:
+    row = ensure_strategy(db, target)
     db.commit()
     return row, _params_from_row(row)
 
 
-def update_strategy(db: Session, *, enabled: bool, params: StrategyParams) -> tuple[StrategyConfig, StrategyParams]:
-    row = ensure_strategy(db)
+def update_strategy(
+    db: Session, *, enabled: bool, params: StrategyParams, target: str = "paper"
+) -> tuple[StrategyConfig, StrategyParams]:
+    row = ensure_strategy(db, target)
     row.enabled = enabled
     row.params_json = json.dumps(asdict(params), ensure_ascii=False)
     db.commit()
@@ -196,8 +220,8 @@ def resolve_for_candles(params: StrategyParams, candles: list) -> tuple[Strategy
     return pick_params(params, candles)
 
 
-def generate_signals(db: Session, code: str) -> tuple[str, list[Signal], list[StrategyDecision]]:
-    row, params = get_strategy(db)
+def generate_signals(db: Session, code: str, target: str = "paper") -> tuple[str, list[Signal], list[StrategyDecision]]:
+    row, params = get_strategy(db, target)
     if not row.enabled:
         raise MarketError("전략이 꺼져 있어 신호를 만들지 않습니다.", 409)
     page = list_candles(db, code, params.timeframe, limit=2000)
@@ -221,8 +245,8 @@ def generate_signals(db: Session, code: str) -> tuple[str, list[Signal], list[St
     return page.symbol_code, saved, [item for item in decisions if not item.accepted]
 
 
-def list_signals(db: Session, code: str) -> list[Signal]:
-    row = ensure_strategy(db)
+def list_signals(db: Session, code: str, target: str = "paper") -> list[Signal]:
+    row = ensure_strategy(db, target)
     symbol = normalize_code(code)
     db.commit()
     return list(

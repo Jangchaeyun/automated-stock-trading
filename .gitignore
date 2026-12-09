@@ -5,7 +5,9 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+# 비밀·로컬 환경 (절대 커밋하지 않음)
 .env
+.env.local
 *.log
 *_token.json
 
@@ -16,6 +18,14 @@ data/backups/
 
 frontend/node_modules/
 frontend/dist/
+frontend/.vite/
 
 .idea/
 .vscode/
+*.swp
+Thumbs.db
+.DS_Store
+
+# 로컬 점검용 임시 스크립트
+scripts/_*.py
+scripts/_*.ps1

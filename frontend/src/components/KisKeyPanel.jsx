@@ -17,9 +17,17 @@ function KeyForm({ mode, item, disabled, onChanged }) {
   const [appKey, setAppKey] = useState("");
   const [appSecret, setAppSecret] = useState("");
   const [accountNo, setAccountNo] = useState("");
-  const [productCode, setProductCode] = useState("01");
+  const [productCode, setProductCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const saved = item.source === "account";
+
+  function clearFields() {
+    setAppKey("");
+    setAppSecret("");
+    setAccountNo("");
+    setProductCode("");
+  }
 
   async function handleSave(event) {
     event.preventDefault();
@@ -29,16 +37,14 @@ function KeyForm({ mode, item, disabled, onChanged }) {
     setBusy(true);
     setError("");
     try {
-      const saved = await saveKisKeys(mode, {
+      const savedItem = await saveKisKeys(mode, {
         app_key: appKey.trim(),
         app_secret: appSecret.trim(),
         account_no: accountNo.trim(),
         product_code: productCode.trim() || "01",
       });
-      setAppKey("");
-      setAppSecret("");
-      setAccountNo("");
-      onChanged(mode, saved);
+      clearFields();
+      onChanged(mode, savedItem);
     } catch (caught) {
       setError(toUserMessage(caught));
     } finally {
@@ -53,6 +59,7 @@ function KeyForm({ mode, item, disabled, onChanged }) {
     setBusy(true);
     setError("");
     try {
+      clearFields();
       onChanged(mode, await deleteKisKeys(mode));
     } catch (caught) {
       setError(toUserMessage(caught));
@@ -64,47 +71,63 @@ function KeyForm({ mode, item, disabled, onChanged }) {
   return (
     <div className="kis-key-block">
       <h3>{MODE_LABELS[mode]}</h3>
-      <p className="card-hint">
-        {sourceText(item)}
-        {item.key_hint ? ` · 앱 키 ${item.key_hint}` : ""}
-        {item.account_hint ? ` · 계좌 ${item.account_hint}` : ""}
-      </p>
-      <form className="form kis-key-form" onSubmit={handleSave}>
+      <p className="card-hint">{sourceText(item)}</p>
+      {saved ? (
+        <p className="note">보안을 위해 저장한 키·계좌번호는 화면에 다시 보여 주지 않습니다. 바꿀 때만 아래에 새 값을 모두 입력하세요.</p>
+      ) : null}
+      <form className="form kis-key-form" onSubmit={handleSave} autoComplete="off">
         <label>
-          앱 키
-          <input value={appKey} onChange={(event) => setAppKey(event.target.value)} autoComplete="off" maxLength={200} required />
+          앱 키 {saved ? "(바꿀 때만 입력)" : ""}
+          <input
+            type="password"
+            value={appKey}
+            onChange={(event) => setAppKey(event.target.value)}
+            placeholder={saved ? "저장된 값은 보이지 않습니다" : ""}
+            autoComplete="new-password"
+            maxLength={200}
+            required
+          />
         </label>
         <label>
-          앱 시크릿
+          앱 시크릿 {saved ? "(바꿀 때만 입력)" : ""}
           <input
             type="password"
             value={appSecret}
             onChange={(event) => setAppSecret(event.target.value)}
-            autoComplete="off"
+            placeholder={saved ? "저장된 값은 보이지 않습니다" : ""}
+            autoComplete="new-password"
             maxLength={400}
             required
           />
         </label>
         <label>
-          계좌번호
+          계좌번호 {saved ? "(바꿀 때만 입력)" : ""}
           <input
+            type="password"
             value={accountNo}
             onChange={(event) => setAccountNo(event.target.value)}
-            placeholder="12345678-01"
-            autoComplete="off"
+            placeholder={saved ? "저장된 값은 보이지 않습니다" : "8자리 또는 8자리-상품코드"}
+            autoComplete="new-password"
             maxLength={20}
             required
           />
         </label>
         <label>
-          상품코드
-          <input value={productCode} onChange={(event) => setProductCode(event.target.value)} maxLength={4} />
+          상품코드 {saved ? "(바꿀 때만 입력)" : ""}
+          <input
+            type="password"
+            value={productCode}
+            onChange={(event) => setProductCode(event.target.value)}
+            placeholder={saved ? "저장된 값은 보이지 않습니다" : "비우면 01"}
+            autoComplete="new-password"
+            maxLength={4}
+          />
         </label>
         <div className="actions">
           <button type="submit" disabled={busy || disabled}>
             {busy ? "처리 중" : `${MODE_LABELS[mode]} 키 저장`}
           </button>
-          {item.source === "account" ? (
+          {saved ? (
             <button type="button" onClick={handleRemove} disabled={busy}>
               저장한 키 지우기
             </button>
@@ -164,7 +187,8 @@ export default function KisKeyPanel() {
         <h2>내 KIS 키</h2>
       </div>
       <p className="card-hint">
-        키는 서버에서 암호화해 저장하고, 화면에는 끝 몇 자리만 보입니다. 다른 사용자는 내 키를 볼 수 없습니다.
+        키와 계좌번호는 서버에서 암호화해 저장하고, 보안을 위해 화면에는 다시 보여 주지 않습니다. 다른 사용자는 내 키를 볼 수
+        없습니다.
       </p>
       {keys.encryption_ready ? null : (
         <p className="banner" role="alert">

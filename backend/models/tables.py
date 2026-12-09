@@ -1,4 +1,11 @@
-"""자동매매에 쓰는 테이블. 금액은 원 단위 정수다."""
+"""자동매매에 쓰는 SQLAlchemy 테이블.
+
+설계 메모
+- 금액·가격·수량은 원/주 단위 정수(또는 Decimal 수량)로 맞춰 부동 오차를 피한다.
+- 모의(paper)와 실전(live) 설정은 TradingSetting.target 으로 나눈다.
+- 실전 승인·자동매매·무인 상태는 Approval 행의 최신 approved 값으로 읽는다.
+- 계정당 데이터 격리: StrategyConfig·RiskLimit·Order 등에 account_id 가 있다.
+"""
 
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -77,6 +84,7 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(32), unique=True)
     password_hash: Mapped[str] = mapped_column(String(200))
     is_active: Mapped[bool] = mapped_column(default=True)
+    must_change_password: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -93,6 +101,8 @@ class UserSession(Base):
 
 
 class Account(Base):
+    """로그인 사용자(=매매 계정). 모의 현금·자동매매 ON·실주문·신규주문 허용 플래그를 가진다."""
+
     __tablename__ = "accounts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -121,6 +131,8 @@ class Position(Base):
 
 
 class Order(Base):
+    """주문 1건. target(paper/live)·경로·상태·idempotency로 중복·복구를 추적한다."""
+
     __tablename__ = "orders"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -168,6 +180,8 @@ class RiskLimit(Base):
 
 
 class Approval(Base):
+    """실전 승인·자동매매·무인 등 액션 로그. 같은 action의 최신 행이 현재 상태다."""
+
     __tablename__ = "approvals"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -276,7 +290,33 @@ class NotificationSetting(Base):
     token_hint: Mapped[str] = mapped_column(String(16))
     chat_hint: Mapped[str] = mapped_column(String(16))
     notify_orders: Mapped[bool] = mapped_column(default=True)
+    # 화면에서는 「장 마감 전 오늘 성과 요약·분석 리포트」로 쓴다.
     notify_alerts: Mapped[bool] = mapped_column(default=True)
+    last_daily_summary_on: Mapped[str] = mapped_column(String(10), default="")
     last_status: Mapped[str] = mapped_column(String(200), default="")
     last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class AnalysisReport(Base):
+    """계정·계좌·기간마다 저장하는 분석 리포트. 체결을 읽고 주문은 내지 않는다."""
+
+    __tablename__ = "analysis_reports"
+    __table_args__ = (
+        UniqueConstraint("account_id", "target", "period", "report_on", name="uq_analysis_report"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    target: Mapped[str] = mapped_column(String(8))
+    period: Mapped[str] = mapped_column(String(8))
+    report_on: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(Text)
+    realized_pnl: Mapped[int] = mapped_column(Integer, default=0)
+    unrealized_pnl: Mapped[int] = mapped_column(Integer, default=0)
+    buy_count: Mapped[int] = mapped_column(Integer, default=0)
+    sell_count: Mapped[int] = mapped_column(Integer, default=0)
+    signal_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

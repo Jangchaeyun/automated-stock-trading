@@ -19,6 +19,7 @@ from backend.services.live_gate import live_auto_active
 from backend.services.market_data import KST, MarketError, from_storage_utc
 from backend.services.paper_orders import (
     TARGET_LIVE,
+    TARGET_PAPER,
     _account,
     get_risk_limit,
     max_invest_for,
@@ -94,7 +95,7 @@ def read_settings(db: Session, target: str = "paper") -> TradingSettingsView:
     account = _account(db)
     row = ensure_settings(db, target)
     risk = get_risk_limit(db, target)
-    strategy, params = get_strategy(db)
+    strategy, params = get_strategy(db, target)
     configured = _configured_rows(db, target)
     by_code = {item.symbol_code: item for item in configured}
     symbols = []
@@ -138,6 +139,15 @@ def read_settings(db: Session, target: str = "paper") -> TradingSettingsView:
     return view
 
 
+def _target_running(db: Session, target: str) -> bool:
+    """그 계좌(모의·실전) 자동매매가 켜져 있는지."""
+    account = _account(db)
+    target = normalize_target(target)
+    if target == TARGET_PAPER:
+        return bool(account.auto_trading_enabled)
+    return live_auto_active(db, account)
+
+
 def update_settings(
     db: Session,
     target: str,
@@ -162,9 +172,10 @@ def update_settings(
 ) -> TradingSettingsView:
     target = normalize_target(target)
     account = _account(db)
-    if account.auto_trading_enabled or live_auto_active(db, account):
+    label = "실전" if target == TARGET_LIVE else "모의투자"
+    if _target_running(db, target):
         raise MarketError(
-            "자동매매가 도는 중에는 설정을 바꾸지 않습니다. 전략은 두 계좌가 함께 쓰므로 모의투자·실전 자동매매를 먼저 중지해 주세요.",
+            f"{label} 자동매매가 도는 중에는 이 계좌 설정을 바꾸지 않습니다. 먼저 중지해 주세요.",
             409,
         )
     start, end = _window(window_start, window_end)
@@ -184,7 +195,7 @@ def update_settings(
     rows = [_symbol_row(db, target, item) for item in symbols]
     if len({row.symbol_code for row in rows}) != len(rows):
         raise MarketError("같은 종목이 두 번 들어 있습니다.", 422)
-    strategy, params = get_strategy(db)
+    strategy, params = get_strategy(db, target)
     values = {key: getattr(params, key) for key in params.__dataclass_fields__}
     values.update(buy_rule=buy_rule, sell_rule=sell_rule)
     checked = build_strategy_params(**values)
@@ -198,7 +209,7 @@ def update_settings(
         max_daily_buys=max_daily_buys,
         target=target,
     )
-    update_strategy(db, enabled=strategy.enabled, params=checked)
+    update_strategy(db, enabled=strategy.enabled, params=checked, target=target)
     row = ensure_settings(db, target)
     row.window_start, row.window_end = start, end
     row.max_holdings = holdings
@@ -253,9 +264,9 @@ def log_event(
     *,
     notify: str | None = None,
 ) -> None:
-    """기록을 남기고, 알림 설정이 있으면 텔레그램으로도 알린다.
+    """기록을 남기고, 알림 설정이 있으면 텔레그램·웹 알림으로도 알린다.
 
-    알림 종류는 따로 정하지 않으면 기록의 성격으로 정한다. 오류는 "alert", 주문 기록은 "order", 나머지는 알리지 않는다."""
+    기본은 매수·매도(category=order)만 알린다. 장 마감 전 성과 요약은 notify='daily'로 지정한다."""
     account_id = current_account_id(db)
     db.add(
         AppLog(
@@ -267,7 +278,7 @@ def log_event(
         )
     )
     db.commit()
-    kind = notify or ("alert" if level == "error" else "order" if category == "order" else None)
+    kind = notify or ("order" if category == "order" else None)
     if kind is not None:
         from backend.services import notifier
 

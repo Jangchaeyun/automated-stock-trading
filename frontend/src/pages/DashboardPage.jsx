@@ -1,3 +1,7 @@
+/**
+ * 홈 대시보드: 모의 잔고·보유·오늘 체결·차트·모의/실전/무인 상태 요약.
+ * 모의 자동매매 시작·중지를 여기서도 할 수 있다.
+ */
 import { useEffect, useState } from "react";
 import AccountOverview from "../components/AccountOverview.jsx";
 import CandleChart from "../components/CandleChart.jsx";
@@ -7,6 +11,7 @@ import {
   fetchOrders,
   fetchPositions,
   fetchSignals,
+  fetchNotifications,
   fetchStatus,
   fetchStrategy,
   fetchSymbols,
@@ -76,6 +81,7 @@ export default function DashboardPage({ onNavigate }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notifyConfigured, setNotifyConfigured] = useState(false);
 
   async function loadSymbol(code) {
     if (!code) {
@@ -139,6 +145,17 @@ export default function DashboardPage({ onNavigate }) {
         if (!ignore) {
           setSymbols([]);
           setError(toUserMessage(loadError));
+        }
+      });
+    fetchNotifications()
+      .then((nextNotify) => {
+        if (!ignore) {
+          setNotifyConfigured(Boolean(nextNotify?.configured && nextNotify?.enabled));
+        }
+      })
+      .catch(() => {
+        if (!ignore) {
+          setNotifyConfigured(false);
         }
       });
     return () => {
@@ -255,6 +272,14 @@ export default function DashboardPage({ onNavigate }) {
       done: Boolean(status?.kis_paper_ready),
       tab: "status",
       action: "계좌 보기",
+    },
+    {
+      key: "notify",
+      title: "휴대폰 알림 연결 (선택)",
+      help: "텔레그램 봇을 연결하면 자동매매 주문·오류를 휴대폰으로 받을 수 있습니다. 계좌 화면 아래 「휴대폰 알림」에서 설정합니다.",
+      done: notifyConfigured,
+      tab: "status",
+      action: "알림 설정",
     },
     {
       key: "symbol",
@@ -420,14 +445,15 @@ export default function DashboardPage({ onNavigate }) {
             <article className={`card ${liveRunning ? "tone-ok" : "tone-off"}`}>
               <p className="card-label">실전 자동매매</p>
               <p className="card-value">{liveAuto ? (liveRunning ? "실행 중" : "중지") : "—"}</p>
+              {liveAuto?.hands_free ? <p className="card-hint">무인 허용 중</p> : null}
             </article>
             <article className="card">
               <p className="card-label">오늘 체결</p>
               <p className="card-value">{todayFilled.length}건</p>
             </article>
-            <article className="card tone-off">
-              <p className="card-label">실주문 스위치</p>
-              <p className="card-value">{status.live_trading_enabled ? "활성" : "비활성"}</p>
+            <article className={`card ${status.hands_free ? "tone-warn" : "tone-off"}`}>
+              <p className="card-label">무인 자동매매</p>
+              <p className="card-value">{status.hands_free ? "허용" : "꺼짐"}</p>
             </article>
           </div>
         </>
@@ -522,7 +548,9 @@ export default function DashboardPage({ onNavigate }) {
                 {todayOrders.map((item) => (
                   <tr key={item.id}>
                     <td data-label="시각">{formatTime(item.created_at)}</td>
-                    <td data-label="종목">{item.symbol_code}</td>
+                    <td data-label="종목">
+                      {item.symbol_name ? `${item.symbol_name} (${item.symbol_code})` : item.symbol_code}
+                    </td>
                     <td data-label="구분" className={item.side === "buy" ? "side-buy" : "side-sell"}>
                       {sideLabel(item.side)}
                     </td>

@@ -26,8 +26,16 @@ from backend.services.market_data import MarketError
 logger = logging.getLogger(__name__)
 
 KIND_ORDER = "order"
+KIND_DAILY = "daily"
+KIND_REPORT = "report"
+# 예전 이름. 장 마감 전 성과 요약과 분석 리포트도 이 스위치(notify_alerts)를 쓴다.
 KIND_ALERT = "alert"
-KIND_TITLES = {KIND_ORDER: "주문", KIND_ALERT: "알림"}
+KIND_TITLES = {
+    KIND_ORDER: "매수·매도",
+    KIND_DAILY: "오늘 성과",
+    KIND_REPORT: "분석 리포트",
+    KIND_ALERT: "알림",
+}
 
 TELEGRAM_URL = "https://api.telegram.org/bot{token}/sendMessage"
 SEND_TIMEOUT_SECONDS = 8.0
@@ -136,7 +144,7 @@ def dispatch(db: Session, account_id: int | None, kind: str, message: str) -> No
             return
         if kind == KIND_ORDER and not row.notify_orders:
             return
-        if kind == KIND_ALERT and not row.notify_alerts:
+        if kind in {KIND_DAILY, KIND_REPORT, KIND_ALERT} and not row.notify_alerts:
             return
         if kind == KIND_ALERT and _repeated(account_id, message):
             return

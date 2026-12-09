@@ -117,6 +117,10 @@ class AutoTrader:
 
     async def _run(self) -> None:
         while True:
+            try:
+                await asyncio.to_thread(self._maybe_daily_summary)
+            except Exception:
+                logger.exception("장 마감 전 성과 요약 알림 중 오류")
             for account_id in await asyncio.to_thread(self._auto_account_ids):
                 for target in AUTO_TARGETS:
                     key = (account_id, target)
@@ -130,6 +134,18 @@ class AutoTrader:
                     except Exception:
                         logger.exception("자동매매 반복 실행 중 예상하지 못한 오류 (계정 %s, %s)", account_id, target)
             await asyncio.sleep(TICK_SECONDS)
+
+    def _maybe_daily_summary(self) -> None:
+        from backend.services.daily_summary import send_due_daily_summaries
+
+        sent = send_due_daily_summaries()
+        if sent:
+            logger.info("장 마감 전 오늘 성과 요약을 %d개 계정에 보냈습니다.", sent)
+        from backend.services.analysis_report import generate_due_reports
+
+        made = generate_due_reports()
+        if made:
+            logger.info("분석 리포트를 %d개 계정에 만들었습니다.", made)
 
     def _auto_account_ids(self) -> list[int]:
         """자동매매가 켜진 구분이 하나라도 있는 계정 번호."""
@@ -172,8 +188,6 @@ class AutoTrader:
                 interval = ensure_settings(db, target).interval_seconds
                 cycle = run_cycle(db, target)
                 self.record(target, cycle, started, "schedule", interval)
-                if cycle.placed:
-                    log_event(db, "info", "order", " / ".join(view.order.message for view in cycle.placed))
                 label = LABELS[target]
                 log_event(db, "info", "auto", f"{label} 자동 실행 완료. 새 주문 {len(cycle.placed)}건.", "\n".join(cycle.notes) or None)
             except MarketError as error:

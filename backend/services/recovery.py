@@ -71,7 +71,6 @@ def recover_after_restart() -> RecoveryReport:
                         "auto",
                         "서버가 다시 켜져 자동매매를 이어서 돕니다. 켜 둔 상태와 설정은 그대로입니다."
                         + (" 새 주문이 중지되어 있어 주문은 나가지 않습니다." if not account.new_orders_allowed else ""),
-                        notify="alert",
                     )
     finally:
         db.close()

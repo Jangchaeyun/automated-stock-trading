@@ -7,8 +7,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.database.session import get_db
-from backend.services.backtest import Candidate, compare_backtests, run_backtest
+from backend.services.backtest import (
+    Candidate,
+    compare_backtests,
+    default_buy_rule_candidates,
+    default_candidates,
+    run_backtest,
+)
 from backend.services.market_data import MarketError
+from backend.services.strategy import get_strategy
 
 router = APIRouter(tags=["backtest"])
 
@@ -123,6 +130,10 @@ class CompareRowResponse(BaseModel):
     net_return_percent: float
     open_quantity: int
     baseline: bool
+    buy_rule: str | None = None
+    sell_rule: str | None = None
+    ma_short: int | None = None
+    ma_long: int | None = None
 
 
 class CompareResponse(BaseModel):
@@ -135,12 +146,20 @@ class CompareResponse(BaseModel):
     rows: list[CompareRowResponse]
 
 
+class CompareBodyExt(CompareBody):
+    mode: str | None = None  # "ma" | "buy_rules" — candidates가 비었을 때 기본 후보 종류
+
+
 @router.post("/symbols/{code}/backtest/compare", response_model=CompareResponse)
-def post_backtest_compare(code: str, body: CompareBody | None = None, db: Session = Depends(get_db)) -> CompareResponse:
-    """설정 몇 가지(비우면 이동평균 기본 후보)를 같은 봉으로 돌려 비용 뺀 수익률을 견준다."""
-    items = [Candidate(**item.model_dump()) for item in body.candidates] if body else []
+def post_backtest_compare(code: str, body: CompareBodyExt | None = None, db: Session = Depends(get_db)) -> CompareResponse:
+    """설정 몇 가지(비우면 이동평균 또는 매수 규칙 기본 후보)를 같은 봉으로 돌려 비용 뺀 수익률을 견준다."""
+    items = [Candidate(**item.model_dump()) for item in body.candidates] if body and body.candidates else []
+    if not items:
+        _row, params = get_strategy(db)
+        mode = (body.mode if body else None) or "ma"
+        items = default_buy_rule_candidates(params) if mode == "buy_rules" else default_candidates(params)
     try:
-        result = compare_backtests(db, code, items or None)
+        result = compare_backtests(db, code, items)
     except MarketError as error:
         raise _http(error) from error
     return CompareResponse(

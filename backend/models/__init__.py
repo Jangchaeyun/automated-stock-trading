@@ -1,7 +1,8 @@
-"""SQLAlchemy 모델."""
+"""SQLAlchemy 모델 공개 목록. 스키마·설명은 tables.py를 본다."""
 
 from backend.models.tables import (
     Account,
+    AnalysisReport,
     AppLog,
     Approval,
     Base,
@@ -20,6 +21,7 @@ from backend.models.tables import (
 
 __all__ = [
     "Account",
+    "AnalysisReport",
     "AppLog",
     "Approval",
     "Base",

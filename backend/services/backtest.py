@@ -255,6 +255,10 @@ class CompareRow:
     net_return_percent: float
     open_quantity: int
     baseline: bool = False
+    buy_rule: str | None = None
+    sell_rule: str | None = None
+    ma_short: int | None = None
+    ma_long: int | None = None
 
 
 @dataclass(frozen=True)
@@ -277,6 +281,16 @@ def default_candidates(params: StrategyParams) -> list[Candidate]:
             continue
         items.append(Candidate(label=f"이평 {short}/{long}", buy_rule="ma_cross", sell_rule="ma_cross", ma_short=short, ma_long=long))
     return items
+
+
+def default_buy_rule_candidates(params: StrategyParams) -> list[Candidate]:
+    """매수 규칙만 바꿔 보는 후보. 매도 규칙은 현재 설정을 유지한다."""
+    items = [Candidate(label="현재 설정")]
+    for key, label in BUY_RULES.items():
+        if key == params.buy_rule:
+            continue
+        items.append(Candidate(label=label, buy_rule=key, sell_rule=params.sell_rule))
+    return items[:MAX_CANDIDATES]
 
 
 def describe(params: StrategyParams) -> str:
@@ -334,6 +348,10 @@ def compare_backtests(db: Session, code: str, candidates: list[Candidate] | None
                 return_percent=result.return_percent,
                 net_return_percent=result.net_return_percent,
                 open_quantity=result.open_quantity,
+                buy_rule=params.buy_rule,
+                sell_rule=params.sell_rule,
+                ma_short=params.ma_short,
+                ma_long=params.ma_long,
             )
         )
     rows.append(_buy_and_hold(page.items, starting_cash, last_price))

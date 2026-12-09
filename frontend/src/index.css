@@ -137,6 +137,18 @@ h3 {
   margin-top: 18px;
 }
 
+.recommend-budget {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.recommend-empty {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: #f8fafc;
+  border: 1px dashed var(--border);
+}
+
 .card {
   padding: 16px 18px;
   background: var(--surface);
@@ -618,6 +630,142 @@ button.danger:hover:not(:disabled) {
   padding: 1px 6px;
   background: var(--primary-soft);
   border-radius: 6px;
+}
+
+.notify-telegram-head {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.notify-recent {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.web-toast-stack {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 80;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.web-toast {
+  position: relative;
+  pointer-events: auto;
+  padding: 12px 36px 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+  animation: web-toast-in 180ms ease-out;
+}
+
+.web-toast.is-order {
+  border-left: 3px solid #2f9e44;
+}
+
+.web-toast.is-alert {
+  border-left: 3px solid #e8590c;
+}
+
+.web-toast header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.web-toast header strong {
+  color: var(--text);
+}
+
+.web-toast p {
+  margin: 6px 0 0;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.web-toast-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@keyframes web-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.notify-recent h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.notify-recent-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.notify-recent-list li {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.notify-recent-list li.is-order {
+  border-left: 3px solid #2f9e44;
+}
+
+.notify-recent-list li.is-alert {
+  border-left: 3px solid #e8590c;
+}
+
+.notify-recent-list li.is-daily {
+  border-left: 3px solid #1c7ed6;
+}
+
+.notify-recent-list .notify-kind {
+  display: inline-block;
+  margin-right: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.notify-recent-list .notify-time {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.notify-recent-list p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+  word-break: keep-all;
 }
 
 /* 자동매매 설정 맨 위의 처음 설정 안내 */
@@ -1239,8 +1387,16 @@ button.danger:hover:not(:disabled) {
   table.backtest-table.stack-on-narrow td,
   table.backtest-table.stack-on-narrow th,
   table.history-table.stack-on-narrow td,
-  table.history-table.stack-on-narrow th {
+  table.history-table.stack-on-narrow th,
+  table.exit-table.stack-on-narrow td,
+  table.exit-table.stack-on-narrow th {
     width: 100%;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  table.exit-table.stack-on-narrow {
+    min-width: 0;
   }
 
   .page {
@@ -1284,7 +1440,8 @@ button.danger:hover:not(:disabled) {
 }
 
 @media (min-width: 721px) and (max-width: 960px) {
-  .grid {
+  .grid,
+  .recommend-budget {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1632,6 +1789,37 @@ body {
   letter-spacing: -0.01em;
 }
 
+.report-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.report-list button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--surface);
+}
+
+.report-list button[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.report-body {
+  margin: 14px 0 0;
+  padding: 16px 18px;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 14.5px;
+  line-height: 1.65;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
 /* 버튼 */
 button {
   padding: 9px 16px;
@@ -1696,6 +1884,83 @@ input[type="checkbox"] {
 .indicator-form select,
 .indicator-form .wide input {
   width: 100%;
+}
+
+.rule-help {
+  display: block;
+  margin: 0.45rem 0 0;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface, #f4f6f8) 88%, #d7e3f4);
+  border: 1px solid color-mix(in srgb, #7a93b0 28%, transparent);
+  color: var(--text-secondary, #445066);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  font-weight: 400;
+}
+
+.rule-glossary {
+  grid-column: 1 / -1;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid color-mix(in srgb, #7a93b0 24%, transparent);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+
+.rule-glossary > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text, #1c2430);
+}
+
+.rule-glossary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem 1.25rem;
+  margin-top: 0.75rem;
+}
+
+.rule-glossary-title {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.rule-glossary ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.rule-glossary li {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--text-secondary, #445066);
+}
+
+.rule-glossary li strong {
+  color: var(--text, #1c2430);
+}
+
+.rule-glossary-inline {
+  margin: 0.35rem 0 0.5rem;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.3rem;
+  color: var(--text-secondary, #445066);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+@media (max-width: 720px) {
+  .rule-glossary-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .indicator-form .field-hint {
@@ -2030,14 +2295,34 @@ input[type="checkbox"] {
   min-width: 170px;
 }
 
-/* 고정 폭 표(order-table): 좁은 칸은 글자를 줄바꿈해서 옆 칸을 덮지 않게 한다 */
+/* 고정 폭 표(order-table): 칸이 좁아도 한글·숫자는 단어 단위로만 줄바꿈 */
 .order-table th,
 .order-table td {
   white-space: normal;
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
-/* 머리글 글자가 칸 폭에 맞게 두 줄까지 내려가도록 */
 .order-table th {
   line-height: 1.35;
+}
+
+/* 손절·익절 감시: 열이 많아 글자 길이에 맞추고, 모자라면 가로 스크롤 */
+.exit-table {
+  table-layout: auto;
+  min-width: 920px;
+}
+
+.exit-table th,
+.exit-table td {
+  width: auto;
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
+}
+
+.exit-table td.reason,
+.exit-table th.reason {
+  white-space: normal;
+  min-width: 140px;
 }

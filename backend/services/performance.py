@@ -8,7 +8,7 @@ from datetime import date, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.models.tables import Fill, Order, Symbol
+from backend.models.tables import Fill, Order, StockMaster, Symbol
 from backend.services.costs import COST_NOTE, costs_for
 from backend.services.kis_market import fetch_balance
 from backend.services.market_data import KST, MarketError, from_storage_utc
@@ -132,7 +132,7 @@ def build_performance(
 ) -> PerformanceReport:
     account = _account(db)
     route = broker_route(target)
-    names = {row.code: row.name for row in db.scalars(select(Symbol)).all()}
+    names = {row.code: row.name for row in db.scalars(select(Symbol)).all() if row.name}
     strategy_names = _strategy_names(db)
     if route == ROUTE_LOCAL:
         scope = Order.broker_order_id.is_(None)
@@ -144,6 +144,16 @@ def build_performance(
         .where(Order.account_id == account.id, Order.status.in_(FILLED_STATUSES), scope)
         .order_by(Fill.filled_at, Fill.id)
     ).all()
+    # 관심종목에서 빠져도 과거 체결 이름이 남도록 종목 마스터를 보조로 본다.
+    missing = [code for code in {order.symbol_code for _, order in rows} if code not in names]
+    if missing:
+        names.update(
+            {
+                row.code: row.name
+                for row in db.scalars(select(StockMaster).where(StockMaster.code.in_(missing))).all()
+                if row.name
+            }
+        )
 
     books: dict[str, tuple[int, int]] = {}
     strategies: dict[str, list[int]] = {}

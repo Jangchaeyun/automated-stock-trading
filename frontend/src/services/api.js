@@ -1,3 +1,10 @@
+/**
+ * 백엔드 REST 클라이언트.
+ * - JSON fetch 공통 처리
+ * - 세션 만료(401) 시 App이 로그인 화면으로 돌아가도록 이벤트 발행
+ * - 화면/컴포넌트는 이 모듈의 함수만 호출한다
+ */
+
 async function apiRequest(path, options = {}) {
   const response = await fetch(path, {
     ...options,
@@ -118,6 +125,10 @@ export function testNotifications() {
   return apiRequest("/api/notifications/test", { method: "POST" });
 }
 
+export function fetchRecentNotifications(limit = 20) {
+  return apiRequest(`/api/notifications/recent?limit=${limit}`);
+}
+
 export function fetchSymbols() {
   return apiRequest("/api/symbols");
 }
@@ -180,8 +191,24 @@ export function createBacktest(code) {
   return apiRequest(`/api/symbols/${code}/backtest`, { method: "POST" });
 }
 
-export function compareBacktests(code) {
-  return apiRequest(`/api/symbols/${code}/backtest/compare`, { method: "POST" });
+export function compareBacktests(code, options = {}) {
+  const body = {};
+  if (options.mode) body.mode = options.mode;
+  if (options.candidates) body.candidates = options.candidates;
+  return apiRequest(`/api/symbols/${code}/backtest/compare`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function compareBuyRules(target = "paper") {
+  return apiRequest(withTarget("/api/trading/rule-compare", target), { method: "POST" });
+}
+
+export function compareExits(code, target = "paper") {
+  return apiRequest(`/api/trading/exit-compare?code=${encodeURIComponent(code)}&target=${encodeURIComponent(target)}`, {
+    method: "POST",
+  });
 }
 
 function withTarget(path, target) {
@@ -220,20 +247,26 @@ export function resumeOrders() {
   return apiRequest("/api/orders/resume", { method: "POST" });
 }
 
-export function startTrading(target = "paper", confirm = null) {
-  return apiRequest(withTarget("/api/trading/start", target), { method: "POST", body: JSON.stringify({ confirm }) });
+export function startTrading(target = "paper", confirm = null, side = null) {
+  return apiRequest(withTarget("/api/trading/start", target), {
+    method: "POST",
+    body: JSON.stringify({ confirm, side }),
+  });
 }
 
 export function emergencyStop() {
   return apiRequest("/api/trading/emergency-stop", { method: "POST" });
 }
 
-export function stopTrading(target = "paper", pending = null) {
+export function stopTrading(target = "paper", pending = null, side = null) {
   const params = new URLSearchParams({ target });
   if (pending) {
     params.set("pending", pending);
   }
-  return apiRequest(`/api/trading/stop?${params.toString()}`, { method: "POST" });
+  return apiRequest(`/api/trading/stop?${params.toString()}`, {
+    method: "POST",
+    body: JSON.stringify({ side }),
+  });
 }
 
 export function fetchTradingStatus(target = "paper") {
@@ -263,6 +296,17 @@ export function fetchTradingLogs(limit = 50) {
 
 export function fetchPerformance(target = "paper") {
   return apiRequest(withTarget("/api/performance", target));
+}
+
+export function fetchReports(target = "paper") {
+  return apiRequest(withTarget("/api/reports", target));
+}
+
+export function createReport(target = "paper", period = "daily") {
+  return apiRequest("/api/reports", {
+    method: "POST",
+    body: JSON.stringify({ target, period }),
+  });
 }
 
 // 거래 내역 CSV는 로그인 쿠키로 받아야 해서, 링크 대신 요청해서 파일로 저장한다.
@@ -303,12 +347,20 @@ export function importKisDaily(code) {
   return apiRequest(`/api/symbols/${code}/kis-daily`, { method: "POST" });
 }
 
-export function approveLive(confirm) {
-  return apiRequest("/api/live/approve", { method: "POST", body: JSON.stringify({ confirm }) });
+export function approveLive(confirm, side = null) {
+  return apiRequest("/api/live/approve", { method: "POST", body: JSON.stringify({ confirm, side }) });
 }
 
-export function revokeLive() {
-  return apiRequest("/api/live/revoke", { method: "POST" });
+export function revokeLive(side = null) {
+  return apiRequest("/api/live/revoke", { method: "POST", body: JSON.stringify({ side }) });
+}
+
+export function enableHandsFree(confirm) {
+  return apiRequest("/api/live/hands-free", { method: "POST", body: JSON.stringify({ confirm }) });
+}
+
+export function disableHandsFree() {
+  return apiRequest("/api/live/hands-free/off", { method: "POST" });
 }
 
 export function fetchKisBalance(target = "paper") {

@@ -8,7 +8,13 @@ from sqlalchemy.orm import Session
 
 from backend.database.session import get_db
 from backend.services.kis_keys import credentials_for_account
-from backend.services.live_gate import LIVE_CONFIRM_TEXT, sync_live_flag
+from backend.services.live_gate import (
+    HANDS_FREE_CONFIRM_TEXT,
+    LIVE_BUY_CONFIRM_TEXT,
+    LIVE_CONFIRM_TEXT,
+    LIVE_SELL_CONFIRM_TEXT,
+    sync_live_flag,
+)
 from backend.services.paper_orders import current_account
 from backend.utils.config import APP_VERSION, get_settings
 
@@ -32,6 +38,14 @@ class StatusResponse(BaseModel):
     live_keys_ready: bool
     live_approved_until: datetime | None
     live_confirm_text: str
+    live_sell_approved: bool = False
+    live_buy_approved: bool = False
+    live_sell_approved_until: datetime | None = None
+    live_buy_approved_until: datetime | None = None
+    live_sell_confirm_text: str = LIVE_SELL_CONFIRM_TEXT
+    live_buy_confirm_text: str = LIVE_BUY_CONFIRM_TEXT
+    hands_free: bool = False
+    hands_free_confirm_text: str = HANDS_FREE_CONFIRM_TEXT
     kis_paper_ready: bool
     auto_trading_enabled: bool
     new_orders_allowed: bool
@@ -65,6 +79,14 @@ def status(db: Session = Depends(get_db)) -> StatusResponse:
         live_keys_ready=live.keys_ready,
         live_approved_until=live.expires_at,
         live_confirm_text=LIVE_CONFIRM_TEXT,
+        live_sell_approved=live.sell.approved,
+        live_buy_approved=live.buy.approved,
+        live_sell_approved_until=live.sell.expires_at,
+        live_buy_approved_until=live.buy.expires_at,
+        live_sell_confirm_text=LIVE_SELL_CONFIRM_TEXT,
+        live_buy_confirm_text=LIVE_BUY_CONFIRM_TEXT,
+        hands_free=live.hands_free,
+        hands_free_confirm_text=HANDS_FREE_CONFIRM_TEXT,
         kis_paper_ready=credentials_for_account(db, account, "paper") is not None,
         auto_trading_enabled=account.auto_trading_enabled,
         new_orders_allowed=account.new_orders_allowed,

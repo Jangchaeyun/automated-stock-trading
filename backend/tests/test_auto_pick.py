@@ -26,6 +26,7 @@ def _master(code: str, name: str, cap: int, **overrides) -> StockMaster:
 
 
 def _clean() -> None:
+    auto_pick._bar_cache.clear()
     with SessionLocal() as db:
         db.execute(delete(StockMaster).where(StockMaster.code.in_(CODES)))
         db.execute(delete(Symbol).where(Symbol.code.in_(CODES)))
@@ -61,6 +62,23 @@ def test_candidates_are_top_market_cap_and_skip_risky_stocks():
     _clean()
 
 
+def test_candidates_can_be_limited_to_affordable_base_price():
+    _clean()
+    with SessionLocal() as db:
+        db.add_all(
+            [
+                _master("988801", "고가주", 10**15 + 3, base_price=120_000),
+                _master("988802", "살만한주", 10**15 + 2, base_price=20_000),
+                _master("988803", "더싼주", 10**15 + 1, base_price=5_000),
+            ]
+        )
+        db.commit()
+        picked = [row.code for row in auto_pick.candidates(db, 5, max_price=24_073) if row.code in CODES]
+        assert picked == ["988802", "988803"], "종목당 예산 이하 종목만 시가총액 순으로 고른다"
+        assert auto_pick.candidates(db, 5, max_price=4_000) == []
+    _clean()
+
+
 def test_candidate_count_is_bounded():
     for bad in (0, 4, 51, True, "30", None):
         with pytest.raises(MarketError):
@@ -90,7 +108,10 @@ def test_only_a_fresh_buy_signal_on_the_latest_bar_is_picked():
     assert fresh is not None, "하락 뒤 반등 구간에서 매수 신호가 한 번은 떠야 한다"
     cut, pick = fresh
     assert pick.code == "988801" and pick.price == RISING_AFTER_FALL[cut - 1]
-    assert auto_pick._fresh_buy(row, bars(RISING_AFTER_FALL[: cut + 8]), PARAMS) is None, "신호가 지난 뒤에는 고르지 않는다"
+    aged = bars(RISING_AFTER_FALL[: cut + 3])
+    assert auto_pick._fresh_buy(row, aged, PARAMS) is None, "신호가 지난 뒤에는 자동매매용으로 고르지 않는다"
+    recent = auto_pick._buy_pick(row, aged, PARAMS, max_age_bars=5)
+    assert recent is not None and "거래일 전 신호" in recent.reason, "추천용으로는 최근 신호도 고른다"
     assert auto_pick._fresh_buy(row, bars([100]), PARAMS) is None
     assert auto_pick._fresh_buy(row, bars(list(range(100, 50, -1))), PARAMS) is None, "계속 내리는 종목은 고르지 않는다"
 
@@ -197,6 +218,45 @@ def test_auto_pick_setting_is_validated_saved_per_target_and_live_start_needs_sy
         finally:
             client.put("/api/trading/settings", json=_settings(auto_pick=False, pick_count=30))
             client.put("/api/trading/settings", params={"target": "live"}, json=_settings(max_invest_amount=300_000))
+
+
+def test_force_resume_continues_from_partial_scan(monkeypatch):
+    _clean()
+    monkeypatch.setattr(auto_pick, "market_mode", lambda: "paper")
+    monkeypatch.setattr(auto_pick, "ensure_master", lambda db: None)
+    calls: list[str] = []
+
+    class Client:
+        def daily_bars(self, code, start, end):
+            calls.append(code)
+            return _bars([100] * 30)
+
+    monkeypatch.setattr(auto_pick, "kis_client", lambda mode: Client())
+    with SessionLocal() as db:
+        rows = [_master(code, f"종목{code}", 10**15 + index) for index, code in enumerate(CODES[:4])]
+        db.add_all(rows)
+        db.commit()
+        pool = [row.code for row in auto_pick.candidates(db, 5)]
+        assert len(pool) >= 4
+        auto_pick.forget(-10, "paper")
+        partial = auto_pick.ScanResult(
+            scanned=2,
+            picks=[],
+            notes=["일부"],
+            candidates=len(pool),
+            partial=True,
+            pool_codes=pool,
+            checked_codes=pool[:2],
+        )
+        auto_pick._cache[(-10, "paper", 0, 0)] = (0.0, 120.0, partial)
+        second = auto_pick.scan(db, -10, "paper", PARAMS, 5, force=True, budget=None)
+        assert second.scanned == len(pool)
+        assert not second.partial
+        assert second.checked_codes == pool
+        assert calls == pool[2:], "이미 확인한 종목은 건너뛰고 나머지만 조회한다"
+        assert any("이어" in note for note in second.notes)
+    auto_pick.forget(-10, "paper")
+    _clean()
 
 
 def test_scan_stops_at_the_time_budget_and_after_repeated_errors(monkeypatch):

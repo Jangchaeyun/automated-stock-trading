@@ -1,9 +1,10 @@
-﻿# 자동매매 서버를 창 없이 백그라운드에서 시작·중지·상태 확인한다.
-# 사용법:
-#   .\scripts\background.ps1 start              # 백엔드 + 프론트엔드 시작
+﻿# 로컬 개발용: 백엔드(uvicorn)·프론트(vite)를 창 없이 시작·중지·상태 확인.
+# 백엔드를 끄면 자동매매 루프도 함께 멈춘다.
+#
+#   .\scripts\background.ps1 start                 # 둘 다 시작
 #   .\scripts\background.ps1 start -Target frontend
-#   .\scripts\background.ps1 stop -Target frontend   # 화면만 끔 (자동매매 유지)
-#   .\scripts\background.ps1 stop -Target backend    # 자동매매까지 멈춤 (주의)
+#   .\scripts\background.ps1 stop -Target frontend  # UI만 끔 (자동매매 유지)
+#   .\scripts\background.ps1 stop -Target backend   # 자동매매까지 멈춤
 #   .\scripts\background.ps1 status
 param(
     [ValidateSet("start", "stop", "status")][string]$Action = "status",

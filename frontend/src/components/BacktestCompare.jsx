@@ -22,7 +22,7 @@ function pnlClass(value) {
   return "";
 }
 
-export default function BacktestCompare({ result }) {
+export default function BacktestCompare({ result, onApply, applyingLabel }) {
   if (!result) {
     return null;
   }
@@ -50,6 +50,7 @@ export default function BacktestCompare({ result }) {
               <th>예상 비용</th>
               <th>비용 뺀 손익</th>
               <th>비용 뺀 수익률</th>
+              {onApply ? <th>적용</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -69,6 +70,17 @@ export default function BacktestCompare({ result }) {
                 <td data-label="비용 뺀 수익률" className={pnlClass(item.net_return_percent)}>
                   {formatPercent(item.net_return_percent)}
                 </td>
+                {onApply ? (
+                  <td data-label="적용">
+                    {item.baseline || !item.buy_rule ? (
+                      "—"
+                    ) : (
+                      <button type="button" disabled={Boolean(applyingLabel)} onClick={() => onApply(item)}>
+                        {applyingLabel === item.label ? "적용 중…" : "자동매매에 넣기"}
+                      </button>
+                    )}
+                  </td>
+                ) : null}
               </tr>
             ))}
           </tbody>

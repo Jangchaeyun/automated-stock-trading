@@ -14,9 +14,18 @@ from sqlalchemy.orm import Session
 
 from backend.brokers.base import ORDER_MARKET
 from backend.brokers.types import BrokerError, Holding
+from backend.services.daily_summary import filled_side_names
 from backend.services.kis_market import kis_client
 from backend.services.market_data import KST, MarketError, kst_today
-from backend.services.paper_orders import ROUTE_LOCAL, TARGET_PAPER, kis_balance, normalize_target, read_route, route_mode
+from backend.services.paper_orders import (
+    ROUTE_LOCAL,
+    TARGET_PAPER,
+    _account,
+    kis_balance,
+    normalize_target,
+    read_route,
+    route_mode,
+)
 from backend.services.performance import realized_between
 
 ORDERABLE_PROBE_CODE = "005930"
@@ -68,6 +77,8 @@ class AccountOverview:
     today_buy_amount: int
     today_sell_amount: int
     today_cost: int
+    today_buy_names: list[str]
+    today_sell_names: list[str]
     holding_count: int
     holdings: list[HoldingView]
     notes: list[str]
@@ -120,6 +131,8 @@ def account_overview(
     eval_total = sum(item.eval_amount for item in balance.holdings)
     holdings = [_holding_view(item, eval_total) for item in balance.holdings]
     holdings.sort(key=lambda item: item.eval_amount, reverse=True)
+    # 전량 매도된 종목도 보이도록 앱 체결 기록으로 오늘 매수·매도 이름을 붙인다.
+    buy_names, sell_names = filled_side_names(db, _account(db).id, mode, kst_today())
     return AccountOverview(
         target=normalized,
         mode=mode,
@@ -146,6 +159,8 @@ def account_overview(
         today_buy_amount=balance.today_buy_amount,
         today_sell_amount=balance.today_sell_amount,
         today_cost=balance.today_cost,
+        today_buy_names=buy_names,
+        today_sell_names=sell_names,
         holding_count=len(holdings),
         holdings=holdings,
         notes=notes,

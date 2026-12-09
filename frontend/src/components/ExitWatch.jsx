@@ -118,7 +118,7 @@ export default function ExitWatch({ target, onRun }) {
       {watch && watch.items.length === 0 ? <p className="empty">보유 종목이 없습니다.</p> : null}
       {watch && watch.items.length > 0 ? (
         <div className="table-wrap">
-          <table className="table order-table stack-on-narrow">
+          <table className="table exit-table stack-on-narrow">
             <thead>
               <tr>
                 <th>종목</th>

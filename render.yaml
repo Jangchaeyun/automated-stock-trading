@@ -1,0 +1,36 @@
+# Render Blueprint: https://dashboard.render.com/blueprints
+# GitHub 저장소를 연결한 뒤 이 파일로 웹 서비스를 만들 수 있다.
+# 실전 키·CREDENTIAL_KEY는 Dashboard Environment에만 넣고 저장소에 올리지 마세요.
+services:
+  - type: web
+    name: automated-stock-trading
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: TRADING_MODE
+        value: paper
+      - key: LIVE_TRADING_ENABLED
+        value: "false"
+      - key: ORDER_BROKER
+        value: local
+      - key: AUTO_TRADING_LOOP
+        value: "true"
+      - key: MAINTENANCE_LOOP
+        value: "true"
+      - key: API_DOCS_ENABLED
+        value: "false"
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        value: sqlite:////app/data/trading.db
+      - key: KIS_TOKEN_DIR
+        value: /app/data
+      - key: BACKUP_DIR
+        value: /app/data/backups
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CREDENTIAL_KEY
+        generateValue: true

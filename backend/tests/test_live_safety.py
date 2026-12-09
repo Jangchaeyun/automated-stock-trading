@@ -66,8 +66,9 @@ def _check(client, side: str, quantity: int) -> dict:
 def _live_ready(client) -> None:
     client.post("/api/symbols", json={"code": CODE, "name": "실전안전점검"})
     client.post("/api/live/revoke")
-    confirm = client.get("/api/status").json()["live_confirm_text"]
-    assert client.post("/api/live/approve", json={"confirm": confirm}).status_code == 200
+    status = client.get("/api/status").json()
+    assert client.post("/api/live/approve", json={"confirm": status["live_sell_confirm_text"], "side": "sell"}).status_code == 200
+    assert client.post("/api/live/approve", json={"confirm": status["live_buy_confirm_text"], "side": "buy"}).status_code == 200
 
 
 def test_live_confirmation_number_is_single_use_and_bound_to_the_checked_order(monkeypatch):
@@ -124,8 +125,9 @@ def test_live_auto_trading_needs_todays_approval_and_the_exact_confirmation_text
             try:
                 client.post("/api/symbols", json={"code": CODE, "name": "실전안전점검"})
                 client.post("/api/live/revoke")
-                confirm_text = client.get("/api/trading/status", params={"target": "live"}).json()["live_auto_confirm_text"]
-                assert confirm_text == "실전 자동매매를 시작합니다"
+                trading_status = client.get("/api/trading/status", params={"target": "live"}).json()
+                confirm_text = trading_status["live_auto_sell_confirm_text"]
+                assert confirm_text == "실전 자동매매 매도를 시작합니다"
 
                 # 계좌 전략은 모의와 함께 쓰므로, 매매 규칙은 지금 값 그대로 보낸다.
                 assert client.put("/api/strategy", json={k: strategy_before[k] for k in STRATEGY_KEYS} | {"enabled": True}).status_code == 200
@@ -137,27 +139,39 @@ def test_live_auto_trading_needs_todays_approval_and_the_exact_confirmation_text
                 )
                 assert client.put("/api/trading/settings", params={"target": "live"}, json=body).status_code == 200
 
-                no_approval = client.post("/api/trading/start", params={"target": "live"}, json={"confirm": confirm_text})
+                no_approval = client.post(
+                    "/api/trading/start",
+                    params={"target": "live"},
+                    json={"confirm": confirm_text, "side": "sell"},
+                )
                 assert no_approval.status_code == 409
                 assert "승인" in no_approval.json()["detail"]
 
-                confirm = client.get("/api/status").json()["live_confirm_text"]
-                assert client.post("/api/live/approve", json={"confirm": confirm}).status_code == 200
+                day = client.get("/api/status").json()
+                assert client.post("/api/live/approve", json={"confirm": day["live_sell_confirm_text"], "side": "sell"}).status_code == 200
 
-                wrong = client.post("/api/trading/start", params={"target": "live"}, json={"confirm": "네"})
+                wrong = client.post(
+                    "/api/trading/start",
+                    params={"target": "live"},
+                    json={"confirm": "네", "side": "sell"},
+                )
                 assert wrong.status_code == 422
                 assert "확인 문구" in wrong.json()["detail"]
                 assert client.get("/api/trading/status", params={"target": "live"}).json()["enabled"] is False
 
-                no_body = client.post("/api/trading/start", params={"target": "live"})
+                no_body = client.post("/api/trading/start", params={"target": "live"}, json={"side": "sell"})
                 assert no_body.status_code == 422, "확인 문구 없이는 시작하지 않는다"
                 assert client.get("/api/trading/status", params={"target": "live"}).json()["enabled"] is False
 
-                started = client.post("/api/trading/start", params={"target": "live"}, json={"confirm": confirm_text})
+                started = client.post(
+                    "/api/trading/start",
+                    params={"target": "live"},
+                    json={"confirm": confirm_text, "side": "sell"},
+                )
                 assert started.status_code == 200, started.text
                 assert client.get("/api/trading/status", params={"target": "live"}).json()["enabled"] is True
 
-                stopped = client.post("/api/trading/stop", params={"target": "live"})
+                stopped = client.post("/api/trading/stop", params={"target": "live"}, json={})
                 assert stopped.status_code == 200
                 assert client.get("/api/trading/status", params={"target": "live"}).json()["enabled"] is False
             finally:

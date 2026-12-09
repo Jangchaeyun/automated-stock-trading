@@ -169,7 +169,6 @@ def set_active(db: Session, admin: User, user_id: int, active: bool) -> User:
                     "info",
                     "auto",
                     "운영자가 이 계정을 비활성화했습니다. 로그인이 끊기고 자동매매를 껐습니다. 미체결 주문은 그대로 남아 있습니다.",
-                    notify="alert",
                 )
             else:
                 log_event(db, "info", "auto", "운영자가 이 계정을 다시 활성화했습니다. 자동매매는 꺼진 상태이니 필요하면 직접 켜 주세요.")
@@ -188,6 +187,7 @@ def reset_password(db: Session, admin: User, user_id: int) -> tuple[User, str]:
     target = _target(db, admin, user_id)
     temporary = secrets.token_urlsafe(9)
     target.password_hash = auth.hash_password(temporary)
+    target.must_change_password = True
     db.execute(delete(UserSession).where(UserSession.user_id == target.id))
     db.commit()
     auth.clear_login_failures(target.username)
@@ -198,7 +198,6 @@ def reset_password(db: Session, admin: User, user_id: int) -> tuple[User, str]:
                 db,
                 "info",
                 "settings",
-                "운영자가 비밀번호를 임시 비밀번호로 바꿨습니다. 로그인한 뒤 바로 내 계정 화면에서 비밀번호를 바꿔 주세요.",
-                notify="alert",
+                "운영자가 비밀번호를 임시 비밀번호로 바꿨습니다. 로그인하면 새 비밀번호로 바꾼 뒤에만 다른 기능을 쓸 수 있습니다.",
             )
     return target, temporary

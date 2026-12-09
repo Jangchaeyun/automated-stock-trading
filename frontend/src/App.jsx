@@ -1,4 +1,9 @@
+/**
+ * 앱 셸: 로그인 가드 · 해시 라우팅(#dashboard 등) · 화면별 안내 문구.
+ * 매매·승인 최종 판단은 서버(live_gate)가 한다. 이 파일은 네비게이션만 담당한다.
+ */
 import { useEffect, useState } from "react";
+import { PasswordForm } from "./components/AccountPanel.jsx";
 import AdminPage from "./pages/AdminPage.jsx";
 import AutoTradingPage from "./pages/AutoTradingPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
@@ -9,24 +14,24 @@ import PerformancePage from "./pages/PerformancePage.jsx";
 import SignalPage from "./pages/SignalPage.jsx";
 import StatusPage from "./pages/StatusPage.jsx";
 import StockPage from "./pages/StockPage.jsx";
+import WebNotifyWatcher from "./components/WebNotifyWatcher.jsx";
 import { fetchMe, logout } from "./services/api.js";
 
 const DESCRIPTIONS = {
   dashboard: "모의투자 계좌의 잔고, 보유, 오늘 체결, 일봉, 신호를 한 화면에서 보고 자동매매를 실행하거나 중지합니다.",
-  status: "모의투자와 실전 계좌 상태, 실주문 스위치와 승인 상태를 확인합니다. 실전 주문은 스위치와 당일 승인이 모두 있어야 나갑니다.",
+  status: "모의투자와 실전 계좌 상태, 실주문 스위치·매도→매수 승인·무인 자동매매, 웹·텔레그램 알림을 설정합니다. 실전 주문은 스위치와 당일 방향별 승인이 있어야 나갑니다.",
   stocks: "코스피·코스닥 종목을 이름이나 코드로 찾고, KIS 현재가와 거래정지·관리종목 같은 주문 가능 여부, 일봉을 봅니다. 관심종목에 넣으면 주문 화면에서 쓸 수 있습니다.",
   market: "종목을 등록하고 일봉과 분봉을 저장합니다. KIS 키가 있으면 한국투자증권 일봉과 현재가를 받을 수 있습니다.",
   signals: "주가가 오를 때 살 시점과 내릴 때 팔 시점을 찾아 보여 줍니다. 주문은 나가지 않습니다.",
   orders: "모의투자와 실전 계좌를 골라 주문합니다. 계좌마다 한도와 하루 매수 횟수를 따로 확인하고, 같은 주문은 한 번만 처리합니다.",
-  auto: "자동매매를 시작·중지하고 전략, 투자 금액, 손절·익절, 매매 시간, 종목별 금액과 비중을 정합니다. 모의투자와 실전 모두 설정할 수 있고, 실전은 당일 승인과 확인 문구가 있어야 시작합니다.",
-  performance: "계좌별로 체결된 주문의 실현 손익, 평가 손익, 일·월 통계, 전략별 성과를 보여 줍니다. 이 화면에서 주문은 나가지 않습니다.",
+  auto: "자동매매를 시작·중지하고 전략, 투자 금액, 손절·익절, 매매 시간, 종목별 금액과 비중을 정합니다. 실전은 매도 자동→매수 자동 순으로 켜며, 무인 모드가 켜져 있으면 게이트를 서버가 유지합니다.",
+  performance: "계좌별로 체결된 주문의 실현 손익, 평가 손익, 일·월 통계, 전략별 성과와 분석 리포트를 보여 줍니다. 리포트는 평일 장 마감 전에 자동으로 만들어지고, 이 화면에서 주문은 나가지 않습니다.",
   admin: "운영자 전용 화면입니다. 사용자 목록을 보고 로그인 잠금을 풀거나, 계정을 끄고 켜거나, 임시 비밀번호를 발급합니다.",
 };
 
-// 메뉴 순서는 처음 쓰는 사람이 보는 순서대로 맞췄다. 짧은 설명은 메뉴 이름 아래에 보인다.
 const NAV = [
   { key: "dashboard", label: "홈", hint: "한눈에 보기", icon: "home" },
-  { key: "status", label: "계좌", hint: "연결과 승인", icon: "wallet" },
+  { key: "status", label: "계좌", hint: "연결·승인·알림", icon: "wallet" },
   { key: "stocks", label: "종목 찾기", hint: "검색·관심종목", icon: "search" },
   { key: "market", label: "시세", hint: "차트 데이터", icon: "chart" },
   { key: "signals", label: "신호", hint: "매수·매도 시점", icon: "pulse" },
@@ -34,10 +39,9 @@ const NAV = [
   { key: "auto", label: "자동매매", hint: "알아서 사고팔기", icon: "bot" },
   { key: "performance", label: "성과", hint: "손익 기록", icon: "trophy" },
 ];
-// 운영자에게만 보이는 메뉴
 const ADMIN_NAV = { key: "admin", label: "관리", hint: "사용자 관리", icon: "shield" };
+const TAB_KEYS = new Set([...NAV.map((item) => item.key), ADMIN_NAV.key]);
 
-// 메뉴 아이콘(선 아이콘). 장식용이라 스크린리더에서는 숨긴다.
 const ICONS = {
   home: "M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10",
   wallet: "M4 7.5h14.5a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V7.5Zm0 0V6a1.5 1.5 0 0 1 1.5-1.5H17M16 13.5h.01",
@@ -58,11 +62,24 @@ function Icon({ name }) {
   );
 }
 
+function tabFromHash() {
+  const raw = window.location.hash.replace(/^#\/?/, "").split("?")[0].trim();
+  return TAB_KEYS.has(raw) ? raw : "dashboard";
+}
+
 export default function App() {
-  const [tab, setTab] = useState("dashboard");
+  const [tab, setTabState] = useState(() => tabFromHash());
   const [orderCode, setOrderCode] = useState("");
-  // undefined: 로그인 확인 중, null: 로그아웃 상태, 객체: 로그인한 사용자
   const [user, setUser] = useState(undefined);
+
+  function setTab(next) {
+    const key = TAB_KEYS.has(next) ? next : "dashboard";
+    setTabState(key);
+    const hash = `#${key}`;
+    if (window.location.hash !== hash) {
+      window.history.replaceState(null, "", hash);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -73,15 +90,23 @@ export default function App() {
       .catch(() => {
         if (active) setUser(null);
       });
-    // 어떤 API가 401을 받으면 로그인 화면으로 돌아간다.
     const expired = () => {
       setUser(null);
       setTab("dashboard");
     };
+    const onHash = () => {
+      const next = tabFromHash();
+      setTabState(next);
+    };
     window.addEventListener("auth-expired", expired);
+    window.addEventListener("hashchange", onHash);
+    if (!window.location.hash) {
+      window.history.replaceState(null, "", `#${tab}`);
+    }
     return () => {
       active = false;
       window.removeEventListener("auth-expired", expired);
+      window.removeEventListener("hashchange", onHash);
     };
   }, []);
 
@@ -101,6 +126,14 @@ export default function App() {
     setOrderCode("");
   }
 
+  async function refreshUser() {
+    try {
+      setUser(await fetchMe());
+    } catch {
+      setUser(null);
+    }
+  }
+
   if (user === undefined) {
     return (
       <main className="page">
@@ -112,11 +145,30 @@ export default function App() {
     return <LoginPage onLogin={setUser} />;
   }
 
+  if (user.must_change_password) {
+    return (
+      <main className="page">
+        <header className="page-head">
+          <h1>비밀번호 변경 필요</h1>
+          <p className="lede">임시 비밀번호를 새 비밀번호로 바꾼 뒤에 앱을 이용할 수 있습니다.</p>
+        </header>
+        <PasswordForm forced onChanged={refreshUser} />
+        <p className="actions">
+          <button type="button" onClick={handleLogout}>
+            로그아웃
+          </button>
+        </p>
+      </main>
+    );
+  }
+
   const items = user.is_admin ? [...NAV, ADMIN_NAV] : NAV;
-  const current = items.find((item) => item.key === tab) || NAV[0];
+  const safeTab = tab === "admin" && !user.is_admin ? "dashboard" : tab;
+  const current = items.find((item) => item.key === safeTab) || NAV[0];
 
   return (
     <div className="app-shell">
+      <WebNotifyWatcher />
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
@@ -131,7 +183,7 @@ export default function App() {
         </div>
         <nav className="side-nav" aria-label="화면">
           {items.map((item) => (
-            <button key={item.key} type="button" aria-pressed={tab === item.key} onClick={() => setTab(item.key)}>
+            <button key={item.key} type="button" aria-pressed={safeTab === item.key} onClick={() => setTab(item.key)}>
               <Icon name={item.icon} />
               <span className="nav-text">
                 <span className="nav-label">{item.label}</span>
@@ -153,17 +205,17 @@ export default function App() {
       <main className="page">
         <header className="page-head">
           <h1>{current.label}</h1>
-          <p className="lede">{DESCRIPTIONS[tab]}</p>
+          <p className="lede">{DESCRIPTIONS[safeTab]}</p>
         </header>
-        {tab === "dashboard" ? <DashboardPage onNavigate={setTab} /> : null}
-        {tab === "status" ? <StatusPage user={user} /> : null}
-        {tab === "stocks" ? <StockPage onOrder={openOrder} /> : null}
-        {tab === "market" ? <MarketPage /> : null}
-        {tab === "signals" ? <SignalPage /> : null}
-        {tab === "orders" ? <OrderPage initialCode={orderCode} /> : null}
-        {tab === "auto" ? <AutoTradingPage /> : null}
-        {tab === "performance" ? <PerformancePage /> : null}
-        {tab === "admin" && user.is_admin ? <AdminPage /> : null}
+        {safeTab === "dashboard" ? <DashboardPage onNavigate={setTab} /> : null}
+        {safeTab === "status" ? <StatusPage user={user} /> : null}
+        {safeTab === "stocks" ? <StockPage onOrder={openOrder} /> : null}
+        {safeTab === "market" ? <MarketPage /> : null}
+        {safeTab === "signals" ? <SignalPage onNavigate={setTab} /> : null}
+        {safeTab === "orders" ? <OrderPage initialCode={orderCode} /> : null}
+        {safeTab === "auto" ? <AutoTradingPage /> : null}
+        {safeTab === "performance" ? <PerformancePage /> : null}
+        {safeTab === "admin" && user.is_admin ? <AdminPage /> : null}
       </main>
     </div>
   );

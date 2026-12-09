@@ -120,6 +120,7 @@ def change_password(db: Session, user: User, current_password: str, new_password
     if new_password == current_password:
         raise MarketError("새 비밀번호가 현재 비밀번호와 같습니다. 다른 비밀번호를 정해 주세요.", 422)
     user.password_hash = hash_password(new_password)
+    user.must_change_password = False
     drop = delete(UserSession).where(UserSession.user_id == user.id)
     if keep_token:
         drop = drop.where(UserSession.token_hash != _token_hash(keep_token))

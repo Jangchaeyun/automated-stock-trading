@@ -121,12 +121,14 @@ def apply_exits(db: Session, target: str = TARGET_PAPER) -> ExitRun:
     route = order_route(db, account, target)
     if route == ROUTE_LOCAL:
         _require_paper(account)
-        return _apply_local_exits(db)
-    setting = trading_settings.ensure_settings(db, target)
-    open_now, note = trading_settings.window_state(setting, trading_settings.now_kst())
-    if not open_now:
-        raise MarketError(f"{note} 손절·익절 주문은 매매 가능 시간에만 냅니다.", 409)
-    return _apply_kis_exits(db, route)
+        run = _apply_local_exits(db)
+    else:
+        setting = trading_settings.ensure_settings(db, target)
+        open_now, note = trading_settings.window_state(setting, trading_settings.now_kst())
+        if not open_now:
+            raise MarketError(f"{note} 손절·익절 주문은 매매 가능 시간에만 냅니다.", 409)
+        run = _apply_kis_exits(db, route)
+    return run
 
 
 def exit_watch(db: Session, target: str = TARGET_PAPER) -> ExitWatch:

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,7 @@ from backend.models.tables import Account
 from backend.services import notifier
 from backend.services.current_user import current_account_id
 from backend.services.market_data import MarketError
+from backend.services.trading_settings import log_time, recent_logs
 
 router = APIRouter(tags=["notifications"])
 
@@ -41,8 +42,27 @@ class TestResponse(BaseModel):
     message: str
 
 
+class RecentNotification(BaseModel):
+    id: int
+    kind: str
+    level: str
+    category: str
+    message: str
+    created_at: datetime
+
+
 def _http(error: MarketError) -> HTTPException:
     return HTTPException(status_code=error.status_code, detail=error.message)
+
+
+def _kind_for_log(level: str, category: str) -> str | None:
+    if category == "order":
+        return "order"
+    if category == "daily":
+        return "daily"
+    if category == "report":
+        return "report"
+    return None
 
 
 def _account(db: Session) -> Account:
@@ -91,3 +111,30 @@ def post_test(db: Session = Depends(get_db)) -> TestResponse:
     except MarketError as error:
         raise _http(error) from error
     return TestResponse(ok=True, message=message)
+
+
+@router.get("/notifications/recent", response_model=list[RecentNotification])
+def get_recent_notifications(
+    db: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=50),
+) -> list[RecentNotification]:
+    """텔레그램으로 나갔거나 나갈 수 있는 최근 기록을 화면에 보여 준다."""
+    _account(db)
+    items: list[RecentNotification] = []
+    for row in recent_logs(db, limit=max(limit * 3, 30)):
+        kind = _kind_for_log(row.level, row.category)
+        if kind is None:
+            continue
+        items.append(
+            RecentNotification(
+                id=row.id,
+                kind=kind,
+                level=row.level,
+                category=row.category,
+                message=row.message,
+                created_at=log_time(row),
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items

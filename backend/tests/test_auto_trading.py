@@ -203,6 +203,48 @@ def test_stop_cancels_only_auto_orders_and_scheduler_runs_once(monkeypatch):
         _cleanup()
 
 
+def test_stopped_target_can_edit_while_other_runs():
+    """한쪽만 중지하면 그 계좌의 금액·전략을 바꿀 수 있고, 돌고 있는 쪽 전략은 그대로 둔다."""
+    with auth_client() as client:
+        try:
+            _symbols(client)
+            assert client.put("/api/trading/settings", json=_settings(buy_rule="ma_cross", sell_rule="ma_cross")).status_code == 200
+            assert client.put(
+                "/api/trading/settings",
+                params={"target": "live"},
+                json=_settings(buy_rule="ma_cross", sell_rule="ma_cross", max_invest_amount=300_000, order_amount=100_000),
+            ).status_code == 200
+            db = SessionLocal()
+            try:
+                db.execute(update(Account).values(auto_trading_enabled=True))
+                db.commit()
+            finally:
+                db.close()
+
+            paper_busy = client.put("/api/trading/settings", json=_settings(buy_rule="ma_cross", sell_rule="ma_cross"))
+            assert paper_busy.status_code == 409
+            assert "모의투자" in paper_busy.json()["detail"]
+
+            live_ok = client.put(
+                "/api/trading/settings",
+                params={"target": "live"},
+                json=_settings(buy_rule="macd_cross", sell_rule="none", max_invest_amount=300_000, order_amount=100_000),
+            )
+            assert live_ok.status_code == 200, live_ok.text
+            assert live_ok.json()["buy_rule"] == "macd_cross"
+            assert live_ok.json()["order_amount"] == 100_000
+            paper = client.get("/api/trading/settings", params={"target": "paper"}).json()
+            assert paper["buy_rule"] == "ma_cross", "돌고 있는 모의 전략은 그대로 둔다"
+        finally:
+            db = SessionLocal()
+            try:
+                db.execute(update(Account).values(auto_trading_enabled=False))
+                db.commit()
+            finally:
+                db.close()
+            _cleanup()
+
+
 def _settings(**overrides) -> dict:
     body = {
         "buy_rule": "macd_cross",

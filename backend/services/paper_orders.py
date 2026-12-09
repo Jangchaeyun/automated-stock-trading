@@ -1,4 +1,13 @@
-"""주문. 로컬 경로는 저장된 종가로 모의 체결하고, KIS 경로는 한국투자증권에 시장가 또는 지정가로 접수한다."""
+"""주문 접수·한도·체결 경로.
+
+경로
+  local-paper  저장된 종가로 즉시 모의 체결
+  kis-paper    한국투자증권 모의투자
+  kis-live     실전 — place 직전 live_gate.require_live(side) 필수
+
+공통 안전: 1회 금액·하루 매수·최대 투자·거래정지·가격 급변·idempotency_key.
+금액은 원 단위 정수. 상태 머신은 sending → submitted/partial/filled/… 또는 unknown.
+"""
 
 from __future__ import annotations
 
@@ -134,6 +143,41 @@ def update_risk_limit(
     return row
 
 
+def notify_trade(
+    db: Session,
+    order: Order,
+    *,
+    event: str,
+    quote_price: int | None = None,
+    fill_quantity: int | None = None,
+    fill_price: int | None = None,
+) -> None:
+    """매수·매도 주문/체결을 알림으로 남긴다. 실패해도 주문 자체는 막지 않는다."""
+    from backend.services.trading_settings import log_event
+
+    try:
+        action = "매수" if order.side == "buy" else "매도"
+        mode_label = "실전" if order.mode == "live" else "모의투자"
+        try:
+            name = _active_symbol(db, order.symbol_code).name
+        except MarketError:
+            name = order.symbol_code
+        qty = fill_quantity if fill_quantity is not None else order.quantity
+        price = fill_price if fill_price is not None else (order.price or quote_price)
+        price_text = f"{price:,}원" if price else "가격 확인 중"
+        if event == "filled":
+            message = f"{mode_label} {action} 체결 · {name}({order.symbol_code}) {qty}주 · {price_text}"
+        elif event == "partial":
+            message = f"{mode_label} {action} 일부 체결 · {name}({order.symbol_code}) {qty}주 · {price_text}"
+        else:
+            order_type = "지정가" if order.order_type == "limit" else "시장가"
+            message = f"{mode_label} {action} 주문 · {name}({order.symbol_code}) {qty}주 · {order_type} · 기준가 {price_text}"
+        log_event(db, "info", "order", message)
+    except Exception:
+        # 알림 실패가 주문을 되돌리면 안 된다.
+        return
+
+
 def place_order(
     db: Session,
     code: str,
@@ -155,6 +199,8 @@ def place_order(
     if not allow_when_halted and not account.new_orders_allowed:
         raise MarketError("새 주문이 중지되어 있습니다. 주문 재개를 눌러 주세요.", 409)
     normalized_side = _side(side)
+    if normalize_target(target) == TARGET_LIVE:
+        require_live(db, account, normalized_side)
     normalized_quantity = _quantity_or_amount(quantity, amount, normalized_side)
     normalized_type, normalized_limit = _order_type(order_type, limit_price)
     key = _idempotency_key(idempotency_key)
@@ -220,7 +266,9 @@ def place_order(
             return _view(db, raced, fresh, duplicate=True)
         _halt_new_orders(db)
         raise MarketError("모의 체결을 저장하지 못했습니다. 새 주문을 중지했습니다.", 409) from None
-    return _view(db, order, account, duplicate=False)
+    view = _view(db, order, account, duplicate=False)
+    notify_trade(db, order, event="filled")
+    return view
 
 
 def route_mode(route: str) -> str:
@@ -412,6 +460,8 @@ def check_order(
     account = _account(db)
     route = order_route(db, account, target)
     normalized_side = _side(side)
+    if normalize_target(target) == TARGET_LIVE:
+        require_live(db, account, normalized_side)
     normalized_quantity = _quantity_or_amount(quantity, amount, normalized_side)
     normalized_type, normalized_limit = _order_type(order_type, limit_price)
     halted = [] if account.new_orders_allowed else ["새 주문이 중지되어 있습니다. 주문 재개를 눌러 주세요."]
@@ -611,7 +661,9 @@ def _submit_kis(
             f"주문 때 현재가는 {price:,}원입니다. 체결되지 않은 수량은 정정하거나 취소할 수 있습니다."
         )
     db.commit()
-    return _view(db, order, account, duplicate=False)
+    view = _view(db, order, account, duplicate=False)
+    notify_trade(db, order, event="submitted", quote_price=price)
+    return view
 
 
 def _buying_power(db: Session, client, code: str, price: int, order_type: str) -> BuyingPower:

@@ -1,4 +1,7 @@
-"""자동매매 시작·중지·상태·설정·기록."""
+"""자동매매 HTTP API: 시작·중지·긴급중지·상태·설정·추천·실행 기록.
+
+실전 시작 시 확인 문구·게이트는 services.trading / live_gate가 검사한다.
+"""
 
 from datetime import datetime
 
@@ -10,12 +13,17 @@ from backend.database.session import get_db
 from backend.services import trading_settings
 from backend.services.auto_trader import auto_trader
 from backend.services.exits import STATE_LABELS, exit_watch
-from backend.services.live_gate import LIVE_AUTO_CONFIRM_TEXT, live_status
+from backend.services.live_gate import (
+    LIVE_AUTO_BUY_CONFIRM_TEXT,
+    LIVE_AUTO_SELL_CONFIRM_TEXT,
+    live_auto_active,
+    live_status,
+)
 from backend.services.market_data import MarketError
 from backend.services.paper_orders import TARGET_LIVE, _account, normalize_target
 from backend.services.recommend import recommend
 from backend.services.strategy import BUY_RULES, SELL_RULES, get_strategy
-from backend.services.trading import TradingCycle, auto_enabled, emergency_stop, start_trading, stop_trading
+from backend.services.trading import LABELS, TradingCycle, auto_enabled, emergency_stop, start_trading, stop_trading
 from backend.services.trading_settings import (
     STOP_POLICIES,
     ensure_settings,
@@ -72,12 +80,26 @@ class StatusResponse(BaseModel):
     strategy_text: str
     live_available: bool
     live_approved_until: datetime | None
+    live_sell_approved: bool = False
+    live_buy_approved: bool = False
+    live_sell_approved_until: datetime | None = None
+    live_buy_approved_until: datetime | None = None
+    live_auto_sell_enabled: bool = False
+    live_auto_buy_enabled: bool = False
     live_auto_confirm_text: str
+    live_auto_sell_confirm_text: str = LIVE_AUTO_SELL_CONFIRM_TEXT
+    live_auto_buy_confirm_text: str = LIVE_AUTO_BUY_CONFIRM_TEXT
+    hands_free: bool = False
     checked_at: datetime
 
 
 class StartBody(BaseModel):
     confirm: str | None = None
+    side: str | None = None
+
+
+class StopBody(BaseModel):
+    side: str | None = None
 
 
 class EmergencyResponse(BaseModel):
@@ -221,24 +243,40 @@ def _settings_response(view) -> SettingsResponse:
 def post_start(target: str = "paper", body: StartBody | None = None, db: Session = Depends(get_db)) -> TradingResponse:
     started = trading_settings.now_kst()
     try:
-        cycle = start_trading(db, target, body.confirm if body is not None else None)
+        cycle = start_trading(
+            db,
+            target,
+            body.confirm if body is not None else None,
+            side=body.side if body is not None else None,
+        )
     except MarketError as error:
         raise _http(error) from error
     interval = ensure_settings(db, cycle.target).interval_seconds
+    log_event(
+        db,
+        "info",
+        "auto",
+        f"{LABELS[cycle.target]} 자동 실행 완료. 새 주문 {len(cycle.placed)}건.",
+        "\n".join(cycle.notes) or None,
+    )
     db.commit()
     auto_trader.record(cycle.target, cycle, started, "start", interval)
-    if cycle.placed:
-        log_event(db, "info", "order", " / ".join(view.order.message for view in cycle.placed))
     return _response(cycle)
 
 
 @router.post("/trading/stop", response_model=TradingResponse)
-def post_stop(target: str = "paper", pending: str | None = None, db: Session = Depends(get_db)) -> TradingResponse:
+def post_stop(
+    target: str = "paper",
+    pending: str | None = None,
+    body: StopBody | None = None,
+    db: Session = Depends(get_db),
+) -> TradingResponse:
     try:
-        cycle = stop_trading(db, target, pending)
+        cycle = stop_trading(db, target, pending, side=body.side if body is not None else None)
     except MarketError as error:
         raise _http(error) from error
-    auto_trader.forget(cycle.target)
+    if not auto_enabled(db, cycle.target):
+        auto_trader.forget(cycle.target)
     return _response(cycle)
 
 
@@ -259,7 +297,7 @@ def get_status(target: str = "paper", db: Session = Depends(get_db)) -> StatusRe
         target = normalize_target(target)
         account = _account(db)
         setting = ensure_settings(db, target)
-        strategy, params = get_strategy(db)
+        strategy, params = get_strategy(db, target)
     except MarketError as error:
         raise _http(error) from error
     now = trading_settings.now_kst()
@@ -283,7 +321,16 @@ def get_status(target: str = "paper", db: Session = Depends(get_db)) -> StatusRe
         + ("일봉" if params.timeframe == "1d" else "분봉"),
         live_available=live.approved,
         live_approved_until=live.expires_at,
-        live_auto_confirm_text=LIVE_AUTO_CONFIRM_TEXT,
+        live_sell_approved=live.sell.approved,
+        live_buy_approved=live.buy.approved,
+        live_sell_approved_until=live.sell.expires_at,
+        live_buy_approved_until=live.buy.expires_at,
+        live_auto_sell_enabled=live_auto_active(db, account, "sell") if target == TARGET_LIVE else False,
+        live_auto_buy_enabled=live_auto_active(db, account, "buy") if target == TARGET_LIVE else False,
+        live_auto_confirm_text=LIVE_AUTO_SELL_CONFIRM_TEXT,
+        live_auto_sell_confirm_text=LIVE_AUTO_SELL_CONFIRM_TEXT,
+        live_auto_buy_confirm_text=LIVE_AUTO_BUY_CONFIRM_TEXT,
+        hands_free=live.hands_free,
         checked_at=now,
     )
     db.commit()
@@ -340,11 +387,13 @@ class RecommendationResponse(BaseModel):
     notes: list[str]
     cached: bool
     checked_at: datetime | None
+    empty_reason: str | None = None
+    empty_message: str | None = None
 
 
 @router.get("/trading/recommendations", response_model=RecommendationResponse)
 def get_recommendations(target: str = "paper", refresh: bool = False, db: Session = Depends(get_db)) -> RecommendationResponse:
-    """내 주문 가능 현금 기준 종목 추천. 주문은 내지 않는다. 결과는 10분 재사용하고, refresh=true면 다시 조회한다."""
+    """내 예수금 기준 종목 추천. 주문은 내지 않는다. 결과는 10분 재사용하고, refresh=true면 다시 조회한다."""
     try:
         report = recommend(db, target, force=refresh)
     except MarketError as error:
@@ -397,3 +446,80 @@ def get_logs(limit: int = 50, category: str | None = None, db: Session = Depends
         )
         for row in rows
     ]
+
+
+class RuleScoreResponse(BaseModel):
+    buy_rule: str
+    label: str
+    description: str
+    symbols_scanned: int
+    symbols_with_signal: int
+    buy_signals: int
+    closed_trades: int
+    net_pnl: int
+    avg_net_return_percent: float
+
+
+class RuleCompareResponse(BaseModel):
+    target: str
+    per_order: int
+    symbols: list[str]
+    rows: list[RuleScoreResponse]
+    best_buy_rule: str | None
+    note: str
+
+
+class ExitScoreResponse(BaseModel):
+    label: str
+    stop_loss_percent: int
+    take_profit_percent: int
+    closed_trades: int
+    net_pnl: int
+    net_return_percent: float
+
+
+class ExitCompareResponse(BaseModel):
+    symbol_code: str
+    starting_cash: int
+    bars: int
+    rows: list[ExitScoreResponse]
+    best_label: str | None
+    note: str
+
+
+@router.post("/trading/rule-compare", response_model=RuleCompareResponse)
+def post_rule_compare(target: str = "paper", db: Session = Depends(get_db)) -> RuleCompareResponse:
+    """잔고로 살 수 있는 후보에서 매수 규칙별 신호·가상 성과를 견준다. 주문은 내지 않는다."""
+    from backend.services.rule_compare import compare_buy_rules
+
+    try:
+        report = compare_buy_rules(db, target)
+    except MarketError as error:
+        raise _http(error) from error
+    return RuleCompareResponse(
+        target=report.target,
+        per_order=report.per_order,
+        symbols=report.symbols,
+        rows=[RuleScoreResponse(**item.__dict__) for item in report.rows],
+        best_buy_rule=report.best_buy_rule,
+        note=report.note,
+    )
+
+
+@router.post("/trading/exit-compare", response_model=ExitCompareResponse)
+def post_exit_compare(code: str, target: str = "paper", db: Session = Depends(get_db)) -> ExitCompareResponse:
+    """한 종목에서 손절·익절 조합을 견준다. 주문은 내지 않는다."""
+    from backend.services.rule_compare import compare_exits
+
+    try:
+        report = compare_exits(db, code, target)
+    except MarketError as error:
+        raise _http(error) from error
+    return ExitCompareResponse(
+        symbol_code=report.symbol_code,
+        starting_cash=report.starting_cash,
+        bars=report.bars,
+        rows=[ExitScoreResponse(**item.__dict__) for item in report.rows],
+        best_label=report.best_label,
+        note=report.note,
+    )

@@ -74,7 +74,10 @@ def _http(error: MarketError) -> HTTPException:
 
 
 def _strategy_response(row, params: StrategyParams) -> StrategyResponse:
-    return StrategyResponse(name=row.name, enabled=row.enabled, **params.__dict__)
+    from backend.services.strategy import STRATEGY_NAME
+
+    # 저장 이름은 계좌별로 다르지만, 화면에는 공통 전략 이름을 보여 준다.
+    return StrategyResponse(name=STRATEGY_NAME, enabled=row.enabled, **params.__dict__)
 
 
 def _saved_response(signal) -> SignalResponse:
@@ -89,20 +92,31 @@ def _saved_response(signal) -> SignalResponse:
 
 
 @router.get("/strategy", response_model=StrategyResponse)
-def read_strategy(db: Session = Depends(get_db)) -> StrategyResponse:
-    row, params = get_strategy(db)
+def read_strategy(target: str = "paper", db: Session = Depends(get_db)) -> StrategyResponse:
+    try:
+        row, params = get_strategy(db, target)
+    except MarketError as error:
+        raise _http(error) from error
     return _strategy_response(row, params)
 
 
 @router.put("/strategy", response_model=StrategyResponse)
-def put_strategy(body: StrategyBody, db: Session = Depends(get_db)) -> StrategyResponse:
+def put_strategy(body: StrategyBody, target: str = "paper", db: Session = Depends(get_db)) -> StrategyResponse:
     try:
-        _row, current = get_strategy(db)
+        from backend.services.trading_settings import _target_running
+
+        if _target_running(db, target):
+            label = "실전" if target == "live" else "모의투자"
+            raise MarketError(
+                f"{label} 자동매매가 도는 중에는 이 계좌 전략을 바꾸지 않습니다. 먼저 중지해 주세요.",
+                409,
+            )
+        _row, current = get_strategy(db, target)
         values = body.model_dump(exclude={"enabled"})
         values["buy_rule"] = body.buy_rule or current.buy_rule
         values["sell_rule"] = body.sell_rule or current.sell_rule
         params = build_strategy_params(**values)
-        row, saved = update_strategy(db, enabled=body.enabled, params=params)
+        row, saved = update_strategy(db, enabled=body.enabled, params=params, target=target)
     except MarketError as error:
         raise _http(error) from error
     return _strategy_response(row, saved)

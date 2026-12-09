@@ -99,14 +99,19 @@ def sync_kis_orders(db: Session, *, today: date | None = None, target: str = TAR
 
 
 def _apply(db: Session, order: Order, row: KisOrderFill, mode: str) -> str:
+    from backend.services.paper_orders import notify_trade
+
     recorded = list(db.scalars(select(Fill).where(Fill.order_id == order.id)).all())
     recorded_quantity = sum(item.quantity for item in recorded)
     recorded_amount = sum(item.quantity * item.price for item in recorded)
     filled = min(row.filled, order.quantity)
+    added = 0
+    fill_price = row.avg_price
     if filled > recorded_quantity:
         added = filled - recorded_quantity
         amount = row.filled_amount - recorded_amount if row.filled_amount > recorded_amount else row.avg_price * added
-        db.add(Fill(order_id=order.id, price=round(amount / added), quantity=added, filled_at=_fill_time(row)))
+        fill_price = round(amount / added) if added else row.avg_price
+        db.add(Fill(order_id=order.id, price=fill_price, quantity=added, filled_at=_fill_time(row)))
 
     if filled >= order.quantity:
         outcome, status, text = "filled", "filled", "전량 체결"
@@ -130,6 +135,14 @@ def _apply(db: Session, order: Order, row: KisOrderFill, mode: str) -> str:
     if filled > 0:
         detail += f" 평균 체결가 {row.avg_price:,}원."
     order.message = order.message.split(SYNC_MARK)[0] + detail
+    if added > 0:
+        notify_trade(
+            db,
+            order,
+            event="filled" if outcome == "filled" else "partial",
+            fill_quantity=added,
+            fill_price=fill_price or row.avg_price,
+        )
     return outcome
 
 
@@ -167,7 +180,7 @@ def modify_order(db: Session, order_id: int, price: int) -> Order:
     order, client, row, remaining, org_no = _prepare_revision(db, order_id, "정정")
     account = _account(db)
     if order.mode == "live":
-        require_live(db, account)
+        require_live(db, account, order.side)
     risk = ensure_risk_limit(db, order.mode)
     if order.side == "buy" and risk is not None and risk.order_amount is not None and price * remaining > risk.order_amount:
         raise MarketError(f"정정 후 금액 {price * remaining:,}원이 1회 주문 금액 {risk.order_amount:,}원을 넘습니다.", 409)

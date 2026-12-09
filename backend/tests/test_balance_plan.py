@@ -116,10 +116,11 @@ def test_recommendations_use_my_cash_and_do_not_order(monkeypatch):
             assert data["cash"] == 1_000_000 and data["reserve_percent"] == 5
             assert data["free_slots"] == 4 and data["usable"] == 950_000 and data["per_order"] == 237_500
             by_code = {item["code"]: item for item in data["items"]}
+            assert list(by_code) == ["988802"], "살 수 있는 종목만 추천한다"
             assert by_code["988802"]["affordable"] and by_code["988802"]["quantity"] == 4 and by_code["988802"]["cost"] == 200_000
-            assert not by_code["988801"]["affordable"] and by_code["988801"]["quantity"] == 0
-            assert by_code["988803"]["held"] and not by_code["988803"]["affordable"]
-            assert data["items"][0]["code"] == "988802", "살 수 있는 종목이 먼저"
+            assert data["empty_reason"] is None and data["empty_message"] is None
+            assert any("1주도 살 수 없는 종목" in note for note in data["notes"])
+            assert any("이미 보유 중인 종목" in note for note in data["notes"])
             assert len(client.get("/api/orders").json()) == orders_before, "추천은 주문을 내지 않는다"
         finally:
             client.put("/api/trading/settings", json=_settings(**_rules(before)))
@@ -155,3 +156,27 @@ def test_recommendations_never_halt_orders_when_the_balance_lookup_fails(monkeyp
         data = ok.json()
         assert data["cash"] == 1_000_000 and data["candidates"] == 30 and data["scanned"] == 20 and data["partial"] is True
         assert data["items"][0]["code"] == "988802" and data["items"][0]["quantity"] >= 1
+
+
+def test_recommendations_empty_reason_explains_no_signals(monkeypatch):
+    monkeypatch.setattr(
+        auto_pick,
+        "scan",
+        lambda *a, **k: auto_pick.ScanResult(scanned=12, picks=[], notes=["확인 완료"], candidates=20),
+    )
+    monkeypatch.setattr(balance_plan, "cash_for", lambda db, route, mode: 100_000)
+    monkeypatch.setattr(recommend, "_book", lambda db, route, mode: trading._Book(sellable={}, value={}))
+    with auth_client() as client:
+        before = client.get("/api/strategy").json()
+        try:
+            body = _settings(max_holdings=3, order_amount=100_000, max_invest_amount=1_000_000)
+            assert client.put("/api/trading/settings", json=body).status_code == 200
+            report = client.get("/api/trading/recommendations")
+            assert report.status_code == 200, report.text
+            data = report.json()
+            assert data["items"] == []
+            assert data["empty_reason"] == "no_signals"
+            assert "매수 신호" in data["empty_message"]
+        finally:
+            client.put("/api/trading/settings", json=_settings(**_rules(before)))
+            client.put("/api/strategy", json={key: before[key] for key in STRATEGY_KEYS})

@@ -3,7 +3,7 @@ import { changePassword, deleteAccount, toUserMessage } from "../services/api.js
 
 const WITHDRAW_TEXT = "탈퇴합니다";
 
-function PasswordForm() {
+export function PasswordForm({ forced = false, onChanged }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -29,6 +29,7 @@ function PasswordForm() {
       setNext("");
       setAgain("");
       setNotice("비밀번호를 바꿨습니다. 다른 기기에서 로그인한 상태는 모두 끊겼습니다.");
+      onChanged?.();
     } catch (caught) {
       setError(toUserMessage(caught));
     } finally {
@@ -38,7 +39,10 @@ function PasswordForm() {
 
   return (
     <form className="form account-form" onSubmit={handleSubmit}>
-      <h3>비밀번호 바꾸기</h3>
+      <h3>{forced ? "임시 비밀번호 바꾸기" : "비밀번호 바꾸기"}</h3>
+      {forced ? (
+        <p className="notice">운영자가 발급한 임시 비밀번호로는 다른 기능을 쓸 수 없습니다. 새 비밀번호로 바꾼 뒤 계속하세요.</p>
+      ) : null}
       <label>
         지금 쓰는 비밀번호
         <input type="password" value={current} onChange={(event) => setCurrent(event.target.value)} autoComplete="current-password" required />

@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -153,16 +153,23 @@ def _stored(db: Session, account: Account, mode: str) -> KisCredentials | None:
     row = _row(db, account, mode)
     if row is None:
         return None
+    # 상태 조회·자동매매 루프에서 키가 없어도 서버 전체가 500으로 죽지 않게 한다.
+    if not encryption_ready():
+        return None
     fernet = _fernet()
     base_url = KIS_PAPER_BASE_URL if mode == "paper" else KIS_LIVE_BASE_URL
-    return KisCredentials(
-        mode=mode,
-        base_url=base_url,
-        app_key=fernet.decrypt(row.app_key_enc.encode("ascii")).decode("utf-8"),
-        app_secret=fernet.decrypt(row.app_secret_enc.encode("ascii")).decode("utf-8"),
-        account_no=fernet.decrypt(row.account_no_enc.encode("ascii")).decode("utf-8"),
-        product_code=row.product_code,
-    )
+    try:
+        return KisCredentials(
+            mode=mode,
+            base_url=base_url,
+            app_key=fernet.decrypt(row.app_key_enc.encode("ascii")).decode("utf-8"),
+            app_secret=fernet.decrypt(row.app_secret_enc.encode("ascii")).decode("utf-8"),
+            account_no=fernet.decrypt(row.account_no_enc.encode("ascii")).decode("utf-8"),
+            product_code=row.product_code,
+        )
+    except InvalidToken:
+        # CREDENTIAL_KEY가 바뀌어 예전 암호문을 못 읽는 경우. 상태 API는 깨지지 않게 None으로 둔다.
+        return None
 
 
 def credentials_for_account(db: Session, account: Account, mode: str) -> KisCredentials | None:

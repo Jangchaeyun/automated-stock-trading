@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import AccountSwitch from "../components/AccountSwitch.jsx";
+import AnalysisReports from "../components/AnalysisReports.jsx";
 import { downloadTradesCsv, fetchPerformance, fetchStatus, toUserMessage } from "../services/api.js";
 
 function formatWon(value) {
@@ -96,6 +97,7 @@ export default function PerformancePage() {
           : "모의투자 계좌(로컬 모의체결 또는 KIS 모의투자)에서 체결된 주문만 집계합니다."}{" "}
         이 화면에서 새 주문은 나가지 않습니다.
       </p>
+      <AnalysisReports target={target} />
       {error ? (
         <p className="banner" role="alert">
           {error}

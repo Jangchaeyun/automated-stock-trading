@@ -40,6 +40,12 @@ ADDED_COLUMNS = {
         "pick_count": "INTEGER NOT NULL DEFAULT 30",
         "balance_sized": "BOOLEAN NOT NULL DEFAULT 0",
     },
+    "notification_settings": {
+        "last_daily_summary_on": "VARCHAR(10) NOT NULL DEFAULT ''",
+    },
+    "users": {
+        "must_change_password": "BOOLEAN NOT NULL DEFAULT 0",
+    },
 }
 
 # 계정별로 나뉘는 테이블. account_id 열이 없는 예전 테이블은 한 번 다시 만들고, 기존 행은 첫 번째 계정에 붙인다.
@@ -138,8 +144,8 @@ def init_db() -> None:
         for account in db.scalars(select(Account)).all():
             token = CURRENT_ACCOUNT_ID.set(account.id)
             try:
-                ensure_strategy(db)
                 for target in ("paper", "live"):
+                    ensure_strategy(db, target)
                     ensure_risk_limit(db, target, account=account)
                     ensure_settings(db, target)
             finally:

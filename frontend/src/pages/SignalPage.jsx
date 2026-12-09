@@ -3,13 +3,17 @@ import BacktestCompare from "../components/BacktestCompare.jsx";
 import BacktestResult from "../components/BacktestResult.jsx";
 import {
   compareBacktests,
+  compareBuyRules,
+  compareExits,
   createBacktest,
   createSignals,
   fetchSignals,
   fetchStrategy,
   fetchSymbols,
+  fetchTradingSettings,
   toUserMessage,
   updateStrategy,
+  updateTradingSettings,
 } from "../services/api.js";
 
 function formatBarTime(value, timeframe) {
@@ -71,7 +75,7 @@ const EMPTY_FORM = {
   auto_select: false,
 };
 
-export default function SignalPage() {
+export default function SignalPage({ onNavigate }) {
   const [symbols, setSymbols] = useState(null);
   const [selected, setSelected] = useState("");
   const [form, setForm] = useState(EMPTY_FORM);
@@ -81,7 +85,10 @@ export default function SignalPage() {
   const [notice, setNotice] = useState("");
   const [backtest, setBacktest] = useState(null);
   const [comparison, setComparison] = useState(null);
+  const [ruleReport, setRuleReport] = useState(null);
+  const [exitReport, setExitReport] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [applyingLabel, setApplyingLabel] = useState("");
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -157,20 +164,7 @@ export default function SignalPage() {
   }
 
   function payload() {
-    return {
-      enabled: form.enabled,
-      timeframe: form.timeframe,
-      ma_short: Number(form.ma_short),
-      ma_long: Number(form.ma_long),
-      rsi_period: Number(form.rsi_period),
-      rsi_oversold: Number(form.rsi_oversold),
-      rsi_overbought: Number(form.rsi_overbought),
-      use_rsi_filter: form.use_rsi_filter,
-      volume_period: Number(form.volume_period),
-      volume_ratio_min: Number(form.volume_ratio_min),
-      use_volume_filter: form.use_volume_filter,
-      auto_select: form.auto_select,
-    };
+    return payloadFrom(form);
   }
 
   async function onCalculate(event) {
@@ -225,7 +219,7 @@ export default function SignalPage() {
     }
   }
 
-  async function onCompare() {
+  async function onCompare(mode = "ma") {
     if (!selected) {
       setError("종목을 먼저 등록해 주세요.");
       return;
@@ -237,16 +231,119 @@ export default function SignalPage() {
     setError("");
     try {
       await updateStrategy(payload());
-      const result = await compareBacktests(code);
+      const result = await compareBacktests(code, { mode });
       if (requestId.current !== current) {
         return;
       }
       setComparison(result);
+      setExitReport(null);
     } catch (compareError) {
       setError(toUserMessage(compareError));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function onRuleUniverseCompare() {
+    setBusy(true);
+    setError("");
+    try {
+      setRuleReport(await compareBuyRules("paper"));
+    } catch (compareError) {
+      setError(toUserMessage(compareError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onExitCompare() {
+    if (!selected) {
+      setError("종목을 먼저 등록해 주세요.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await updateStrategy(payload());
+      setExitReport(await compareExits(selected, "paper"));
+      setComparison(null);
+    } catch (compareError) {
+      setError(toUserMessage(compareError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyToAuto(row) {
+    if (!row?.buy_rule) {
+      return;
+    }
+    setApplyingLabel(row.label);
+    setError("");
+    try {
+      const nextForm = {
+        ...form,
+        ma_short: row.ma_short != null ? String(row.ma_short) : form.ma_short,
+        ma_long: row.ma_long != null ? String(row.ma_long) : form.ma_long,
+      };
+      setForm(nextForm);
+      await updateStrategy({
+        ...payloadFrom(nextForm),
+        buy_rule: row.buy_rule,
+        sell_rule: row.sell_rule || undefined,
+      });
+      const settings = await fetchTradingSettings("paper");
+      await updateTradingSettings(
+        {
+          buy_rule: row.buy_rule,
+          sell_rule: row.sell_rule || settings.sell_rule,
+          order_amount: settings.order_amount,
+          max_quantity: settings.max_quantity,
+          stop_loss_percent: settings.stop_loss_percent,
+          take_profit_percent: settings.take_profit_percent,
+          max_daily_buys: settings.max_daily_buys,
+          max_invest_amount: settings.max_invest_amount,
+          max_holdings: settings.max_holdings,
+          window_start: settings.window_start,
+          window_end: settings.window_end,
+          interval_seconds: settings.interval_seconds,
+          stop_policy: settings.stop_policy,
+          auto_pick: settings.auto_pick,
+          pick_count: settings.pick_count,
+          balance_sized: settings.balance_sized,
+          symbols: (settings.symbols || []).map((item) => ({
+            code: item.code,
+            enabled: item.enabled,
+            order_amount: item.order_amount,
+            weight_percent: item.weight_percent,
+          })),
+        },
+        "paper",
+      );
+      setNotice(`「${row.label}」설정을 모의투자 자동매매에 넣었습니다. 자동매매 화면에서 확인하세요.`);
+      onNavigate?.("auto");
+    } catch (applyError) {
+      setError(toUserMessage(applyError));
+    } finally {
+      setApplyingLabel("");
+    }
+  }
+
+  function payloadFrom(source) {
+    return {
+      enabled: source.enabled,
+      timeframe: source.timeframe,
+      ma_short: Number(source.ma_short),
+      ma_long: Number(source.ma_long),
+      rsi_period: Number(source.rsi_period),
+      rsi_oversold: Number(source.rsi_oversold),
+      rsi_overbought: Number(source.rsi_overbought),
+      use_rsi_filter: source.use_rsi_filter,
+      volume_period: Number(source.volume_period),
+      volume_ratio_min: Number(source.volume_ratio_min),
+      use_volume_filter: source.use_volume_filter,
+      auto_select: source.auto_select,
+    };
   }
 
 ﻿  const buyCount = signals ? signals.filter((item) => item.side === "buy").length : 0;
@@ -260,8 +357,23 @@ export default function SignalPage() {
           주가의 흐름을 보고 <strong>언제 사고 언제 팔지</strong>를 알려 줍니다. 주문은 나가지 않고, 신호 목록만 만듭니다.
         </p>
         <p className="note">
-          짧은 평균선이 긴 평균선을 아래에서 위로 뚫으면 <strong>매수</strong> 신호, 위에서 아래로 뚫으면 <strong>매도</strong> 신호입니다.
+          자동매매의 매수·매도 규칙은 각자 다릅니다. 이평·MACD는 추세를 따라가고, RSI·볼린저는 과하게 빠진 뒤 되돌림을 노립니다.
         </p>
+        <ul className="rule-glossary-inline">
+          <li>
+            <strong>이평 골든크로스</strong> — 짧은 평균이 긴 평균을 위로 뚫을 때 매수
+          </li>
+          <li>
+            <strong>MACD 상향 돌파</strong> — MACD선이 시그널선을 위로 넘을 때 매수
+          </li>
+          <li>
+            <strong>RSI 과매도 탈출</strong> — 너무 낮았던 RSI가 다시 올라올 때 매수
+          </li>
+          <li>
+            <strong>볼린저 하단 복귀</strong> — 하단 밴드 밖으로 나갔다가 다시 들어올 때 매수
+          </li>
+        </ul>
+        <p className="note">자세한 뜻은 자동매매 설정의 매수·매도 칸과 「규칙이 뭔지 모두 보기」에도 있습니다.</p>
         <p className="signal-current">
           <span className="signal-current-label">지금 설정</span>
           {describeStrategy(form)}
@@ -311,12 +423,22 @@ export default function SignalPage() {
           <button type="button" disabled={busy || !selected} onClick={onBacktest}>
             과거 성적 보기
           </button>
-          <button type="button" disabled={busy || !selected} onClick={onCompare}>
-            설정 여러 개 비교
+          <button type="button" disabled={busy || !selected} onClick={() => onCompare("ma")}>
+            이평 설정 비교
+          </button>
+          <button type="button" disabled={busy || !selected} onClick={() => onCompare("buy_rules")}>
+            매수 규칙 비교
+          </button>
+          <button type="button" disabled={busy || !selected} onClick={onExitCompare}>
+            손절·익절 비교
+          </button>
+          <button type="button" disabled={busy} onClick={onRuleUniverseCompare}>
+            잔고 후보 규칙 비교
           </button>
         </div>
         <p className="field-hint">
           과거 성적 보기는 찾은 신호대로 과거에 사고팔았다면 얼마를 벌었거나 잃었을지 계산합니다. 실제 주문은 나가지 않습니다.
+          비교 표에서 「자동매매에 넣기」로 모의투자 자동매매 설정을 채울 수 있습니다.
         </p>
 
         <details className="advanced-settings">
@@ -455,7 +577,90 @@ export default function SignalPage() {
         </>
       ) : null}
       <BacktestResult result={backtest} />
-      <BacktestCompare result={comparison} />
+      <BacktestCompare result={comparison} onApply={applyToAuto} applyingLabel={applyingLabel} />
+      {ruleReport ? (
+        <section className="backtest compare">
+          <h2>잔고 후보 · 매수 규칙 비교</h2>
+          <p className="note">
+            종목당 {new Intl.NumberFormat("ko-KR").format(ruleReport.per_order)}원 · 후보 {ruleReport.symbols.length}개.
+            {ruleReport.best_buy_rule ? ` 가장 나은 규칙: ${ruleReport.best_buy_rule}.` : ""} {ruleReport.note}
+          </p>
+          {ruleReport.rows.length === 0 ? (
+            <p className="empty">비교할 결과가 없습니다.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="table compare-table stack-on-narrow">
+                <thead>
+                  <tr>
+                    <th>매수 규칙</th>
+                    <th>신호 있는 종목</th>
+                    <th>매수 신호</th>
+                    <th>청산</th>
+                    <th>평균 순수익률</th>
+                    <th>적용</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ruleReport.rows.map((row) => (
+                    <tr key={row.buy_rule} className={row.buy_rule === ruleReport.best_buy_rule ? "is-best" : ""}>
+                      <td data-label="매수 규칙">
+                        <strong>{row.label}</strong>
+                        <span className="compare-desc">{row.description}</span>
+                      </td>
+                      <td data-label="신호 있는 종목">
+                        {row.symbols_with_signal}/{row.symbols_scanned}
+                      </td>
+                      <td data-label="매수 신호">{row.buy_signals}</td>
+                      <td data-label="청산">{row.closed_trades}</td>
+                      <td data-label="평균 순수익률">{row.avg_net_return_percent}%</td>
+                      <td data-label="적용">
+                        <button
+                          type="button"
+                          disabled={Boolean(applyingLabel)}
+                          onClick={() => applyToAuto({ label: row.label, buy_rule: row.buy_rule })}
+                        >
+                          {applyingLabel === row.label ? "적용 중…" : "자동매매에 넣기"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
+      {exitReport ? (
+        <section className="backtest compare">
+          <h2>손절·익절 비교 ({exitReport.symbol_code})</h2>
+          <p className="note">
+            {exitReport.best_label ? `가장 나은 조합: ${exitReport.best_label}. ` : ""}
+            {exitReport.note}
+          </p>
+          <div className="table-wrap">
+            <table className="table compare-table stack-on-narrow">
+              <thead>
+                <tr>
+                  <th>조합</th>
+                  <th>청산</th>
+                  <th>순손익</th>
+                  <th>순수익률</th>
+                </tr>
+              </thead>
+              <tbody>
+                {exitReport.rows.map((row) => (
+                  <tr key={row.label} className={row.label === exitReport.best_label ? "is-best" : ""}>
+                    <td data-label="조합">{row.label}</td>
+                    <td data-label="청산">{row.closed_trades}회</td>
+                    <td data-label="순손익">{row.net_pnl.toLocaleString("ko-KR")}원</td>
+                    <td data-label="순수익률">{row.net_return_percent}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
     </section>
   );
 }

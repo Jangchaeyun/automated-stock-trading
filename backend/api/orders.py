@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from backend.database.session import get_db
 from backend.services.exits import apply_exits
-from backend.models.tables import Order
+from backend.models.tables import Order, StockMaster, Symbol
 from backend.services.kis_account import cancel_order, get_order, modify_order
 from backend.services.market_data import MarketError, from_storage_utc, normalize_code
 from backend.services.live_gate import require_live
@@ -98,6 +98,7 @@ class ModifyBody(BaseModel):
 class OrderResponse(BaseModel):
     id: int
     symbol_code: str
+    symbol_name: str | None = None
     side: str
     quantity: int
     price: int
@@ -149,10 +150,35 @@ def _percent(value: Decimal | None) -> float:
     return float(value)
 
 
-def _order_response(order, *, duplicate: bool = False, cash: int | None = None, position_quantity: int | None = None) -> OrderResponse:
+def _symbol_names(db: Session, codes: list[str]) -> dict[str, str]:
+    unique = [code for code in dict.fromkeys(codes) if code]
+    if not unique:
+        return {}
+    names = {
+        row.code: row.name
+        for row in db.scalars(select(Symbol).where(Symbol.code.in_(unique))).all()
+        if row.name
+    }
+    missing = [code for code in unique if code not in names]
+    if missing:
+        for row in db.scalars(select(StockMaster).where(StockMaster.code.in_(missing))).all():
+            if row.name:
+                names[row.code] = row.name
+    return names
+
+
+def _order_response(
+    order,
+    *,
+    duplicate: bool = False,
+    cash: int | None = None,
+    position_quantity: int | None = None,
+    symbol_name: str | None = None,
+) -> OrderResponse:
     return OrderResponse(
         id=order.id,
         symbol_code=order.symbol_code,
+        symbol_name=symbol_name,
         side=order.side,
         quantity=order.quantity,
         price=order.price or 0,
@@ -168,6 +194,11 @@ def _order_response(order, *, duplicate: bool = False, cash: int | None = None, 
         position_quantity=position_quantity,
         source=_source(order.idempotency_key),
     )
+
+
+def _respond_order(db: Session, order, **kwargs) -> OrderResponse:
+    names = _symbol_names(db, [order.symbol_code])
+    return _order_response(order, symbol_name=names.get(order.symbol_code), **kwargs)
 
 
 def _source(key: str) -> str:
@@ -208,7 +239,9 @@ def put_risk(body: RiskBody, target: str = "paper", db: Session = Depends(get_db
 @router.get("/orders", response_model=list[OrderResponse])
 def get_orders(target: str | None = None, db: Session = Depends(get_db)) -> list[OrderResponse]:
     try:
-        return [_order_response(item) for item in list_orders(db, target=target)]
+        orders = list_orders(db, target=target)
+        names = _symbol_names(db, [item.symbol_code for item in orders])
+        return [_order_response(item, symbol_name=names.get(item.symbol_code)) for item in orders]
     except MarketError as error:
         raise _http(error) from error
 
@@ -237,12 +270,13 @@ def post_order(code: str, body: OrderBody, db: Session = Depends(get_db)) -> Ord
         target = normalize_target(body.target)
         repeated = db.scalars(select(Order.id).where(Order.idempotency_key == body.idempotency_key.strip())).first()
         if target == TARGET_LIVE and repeated is None:
-            require_live(db, _account(db))
+            side = body.side.strip().lower()
+            require_live(db, _account(db), side)
             order_type = body.order_type.strip().lower()
             quantity = consume_confirmation(
                 body.confirm_token,
                 code=normalize_code(code),
-                side=body.side.strip().lower(),
+                side=side,
                 quantity=body.quantity,
                 order_type=order_type,
                 limit_price=body.price if order_type == "limit" else None,
@@ -261,7 +295,7 @@ def post_order(code: str, body: OrderBody, db: Session = Depends(get_db)) -> Ord
         )
     except MarketError as error:
         raise _http(error) from error
-    return _order_response(view.order, duplicate=view.duplicate, cash=view.cash, position_quantity=view.position_quantity)
+    return _respond_order(db, view.order, duplicate=view.duplicate, cash=view.cash, position_quantity=view.position_quantity)
 
 
 @router.post("/orders/check", response_model=OrderCheckResponse)
@@ -345,7 +379,7 @@ def post_sell(body: TradeBody, db: Session = Depends(get_db)) -> OrderResponse:
 @router.get("/orders/{order_id}", response_model=OrderResponse)
 def get_order_detail(order_id: int, db: Session = Depends(get_db)) -> OrderResponse:
     try:
-        return _order_response(get_order(db, order_id))
+        return _respond_order(db, get_order(db, order_id))
     except MarketError as error:
         raise _http(error) from error
 
@@ -353,7 +387,7 @@ def get_order_detail(order_id: int, db: Session = Depends(get_db)) -> OrderRespo
 @router.post("/orders/{order_id}/cancel", response_model=OrderResponse)
 def post_cancel(order_id: int, db: Session = Depends(get_db)) -> OrderResponse:
     try:
-        return _order_response(cancel_order(db, order_id))
+        return _respond_order(db, cancel_order(db, order_id))
     except MarketError as error:
         raise _http(error) from error
 
@@ -361,7 +395,7 @@ def post_cancel(order_id: int, db: Session = Depends(get_db)) -> OrderResponse:
 @router.post("/orders/{order_id}/modify", response_model=OrderResponse)
 def post_modify(order_id: int, body: ModifyBody, db: Session = Depends(get_db)) -> OrderResponse:
     try:
-        return _order_response(modify_order(db, order_id, body.price))
+        return _respond_order(db, modify_order(db, order_id, body.price))
     except MarketError as error:
         raise _http(error) from error
 
@@ -377,8 +411,17 @@ def post_exits(target: str = "paper", db: Session = Depends(get_db)) -> ExitResp
         run = apply_exits(db, normalize_target(target))
     except MarketError as error:
         raise _http(error) from error
+    names = _symbol_names(db, [item.order.symbol_code for item in run.placed])
     return ExitResponse(
-        orders=[_order_response(item.order, cash=item.cash, position_quantity=item.position_quantity) for item in run.placed],
+        orders=[
+            _order_response(
+                item.order,
+                cash=item.cash,
+                position_quantity=item.position_quantity,
+                symbol_name=names.get(item.order.symbol_code),
+            )
+            for item in run.placed
+        ],
         notes=run.notes,
     )
 
